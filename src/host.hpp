@@ -52,7 +52,7 @@ struct Scene {
     Vehicle car{};
     Q model{};
     U mission{};
-    int passengers{};
+    int passengers{}, passengerSlot{-2};
     Vector3 wp{};
     float left{},speed{};
     bool solo() const { return driver==me && !front.valid() && passengers==0; }
@@ -73,6 +73,20 @@ struct Scene {
         const auto j = lead(0x072B3FF4u), l = lead(0xD058819Fu);
         if ((j==me) == (l==me)) return "无法确认故事主角身份";
         other = j==me ? l : j;
+        // This build sometimes leaves seat zero empty even with the partner driving.
+        // Never infer a human by the model. Verify both persistent leads, the driver's
+        // seat, one passenger and the second vehicle reference. No ped is created.
+        if (passengers==1 && other.valid() && other!=me && (driver==other || driver==me)) {
+            const Ped expected = driver==me ? other : me;
+            if (front==expected) passengerSlot=0;
+            else if (live(other) && (driver==other || invoke<Vehicle>(id::GET_VEHICLE_PED_IS_USING,other,FALSE)==car)) {
+                for (int seat=1;seat<=14;++seat) {
+                    auto occupant=invoke<Ped>(id::GET_PED_IN_VEHICLE_SEAT,car,seat);
+                    if (occupant==expected) { passengerSlot=seat; break; }
+                }
+                if (passengerSlot>=1) front=expected;
+            }
+        }
         const auto index = invoke<int>(id::GET_PLAYER_INDEX);
         // This build's F674... handler resolves both cells of a ped reference.
         if (index < 0 || invoke<int>(id::GET_PLAYER_WANTED_LEVEL,me)!=0) return "通缉或玩家状态不明";

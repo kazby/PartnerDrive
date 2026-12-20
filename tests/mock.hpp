@@ -22,15 +22,16 @@ struct Request {
 struct World {
     U game=build, hookv=hook;
     bool story=true, free=true, readFlow=true, active=true, dead=false, react=true;
-    int wanted{}, count=1;
+    int wanted{}, count=1, passengerSeat=0;
     U mission=0;
+    int view{}, reads{};
     Q model=key, unavailable{}, badWatch{};
     Ped me=j, driver=j, front=l;
     Vehicle car=vehicle;
     Vector3 wp{1800,200,7}, at{10,20,8};
     W watchers[std::size(id::observed)]{};
     Request request{}, written[96]{};
-    int n{},calls{},watches{},unexpected{};
+    int n{},calls{},watches{},unexpected{},flowCalls{};
     void send(Q native, std::initializer_list<Q> a) const {
         for (size_t i=0; i<std::size(id::observed); ++i) if (id::observed[i].value==native && watchers[i]) {
             watchers[i](native,a.begin(),int(a.size()),nullptr); return;

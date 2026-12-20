@@ -5,6 +5,8 @@
 namespace pd {
 Controller c{};
 using Fn = void (KEROSENE_CALL*)(void*);
+void KEROSENE_CALL arm(void*) { c.arm(); }
+void KEROSENE_CALL confirm(void*) { c.confirm(); }
 void KEROSENE_CALL observe(void*) { c.observe(); }
 void KEROSENE_CALL prepare(void*) { c.prepare(); }
 void KEROSENE_CALL mark(void*) { c.mark(); }
@@ -18,28 +20,33 @@ void KEROSENE_CALL effectsOff(void*,const KeroEventV1*) { c.stop(nullptr); }
 void KEROSENE_CALL status(void*,char* out,U size) {
     if (!out || !size) return;
     const char* text = "待采样";
-    if (c.mode==Observing) text="仅观察";
+    if (c.mode==Auto) text=c.autoValid?"自动采样":"自动观察";
+    else if (c.mode==Observing) text="仅观察";
     else if (c.mode==Waiting) text="等待副驾";
     else if (c.mode==Ready) text=c.phase%2?"请标记减速":"请标记加速";
     else if (c.mode==Window) text=c.phase%2?"请下达减速":"请下达加速";
     else if (c.mode==Starting) text="等待 GPS";
     else if (c.mode==Driving) text=c.fast?"单人加速":"单人普通";
+    else if (c.pendingProof) text="等待确认顺序";
     else if (c.have) text="已载入样本";
     snprintf(out,size,"%s",text);
 }
 void KEROSENE_CALL inspect(void*) {
     Scene s{};
     const char* reason=s.read(true);
-    const bool roam=freeRoam();
+    // Seat preflight does not need the flow heap walk. Check it at activation.
+    const bool story=gameStoryKnown();
     const bool road=roadCar(s.model);
-    log("PD1 inspect free=%d road=%d meDriver=%d meFront=%d otherDriver=%d otherFront=%d n=%d mission=%u model=%016llX waypoint=%d",
-        int(roam),int(road),int(s.me.valid() && s.me==s.driver),int(s.me.valid() && s.me==s.front),
+    log("PD1 inspect storyBuild=%d road=%d meDriver=%d mePassenger=%d otherDriver=%d otherPassenger=%d n=%d mission=%u model=%016llX waypoint=%d",
+        int(story),int(road),int(s.me.valid() && s.me==s.driver),int(s.me.valid() && s.me==s.front),
         int(s.other.valid() && s.other==s.driver),int(s.other.valid() && s.other==s.front),
         s.passengers,s.mission,s.model,invoke<BOOL>(id::IS_WAYPOINT_ACTIVE));
+    if (s.pair()) log("PD1 solePassenger physical_index=%d",s.passengerSlot);
     if (reason) return c.tell(reason);
+    if (s.driver.valid() && (s.solo() || s.pair())) c.reader.report(s,c.now,c.padMarks,true);
     char msg[160]{};
-    snprintf(msg,sizeof msg,"%s · %s · %s · 任务 %u",roam?"自由活动":"剧情状态待确认",road?"公路车":"车型待确认",
-             s.pair()?(s.me==s.front?"双人副驾":"双人主驾"):(s.solo()?"单人驾驶位":"座位待确认"),s.mission);
+    snprintf(msg,sizeof msg,"%s · %s · %s · 任务 %u",invoke<BOOL>(id::IS_WAYPOINT_ACTIVE)?"有路点":"无路点",road?"公路车":"车型待确认",
+             s.pair()?(s.me==s.front?(s.passengerSlot==0?"双人副驾":"双人后排"):"双人主驾"):(s.solo()?"单人驾驶位":"座位待确认"),s.mission);
     c.tell(msg);
 }
 void KEROSENE_CALL details(void*) {
@@ -53,9 +60,9 @@ void KEROSENE_CALL details(void*) {
 }
 struct Key { const char* id; const char* label; U vk; Fn action; };
 Key keys[] = {
-    {"mark","标记原版指令",VK_NUMPAD0,mark},
+    {"mark","标记原版指令",VK_NUMPAD7,mark},
     {"start","单人搭档驾驶",VK_NUMPAD1,start},
-    {"change","切换普通和加速",VK_NUMPAD2,change},
+    {"change","切换普通和加速",VK_NUMPAD9,change},
     {"stop","停止驾驶或采样",VK_NUMPAD3,stop}
 };
 void KEROSENE_CALL hotkey(void* user,KeroHotkey,U event) {
@@ -76,7 +83,9 @@ bool setup() {
         !row("停止驾驶或采样","仅在仍持有同车、同司机的驾驶任务时交还控制。",stop) ||
         !row("单人加速出发","同车型，主角独坐驾驶位，设好路点并先停用其他自动驾驶。",start) ||
         !row("切换普通和加速","将已核对的原版减速或加速指令应用于本次驾驶。",change) ||
-        !row("仅观察原版调用","坐副驾，标记后下原版指令。不限 GPS 任务类型。只记录，不解锁。",observe) ||
+        !row("自动采样","搭档普通驾驶，你坐副驾或后排。用原版加减加减，间隔 4 秒。",arm) ||
+        !row("确认加减加减顺序","只在刚才确实选择了原版加速、减速、加速、减速时确认。不会发车。",confirm) ||
+        !row("仅观察原版调用","副驾指令或单人对照。不限任务类型，记录 45 秒，不会解锁驾驶。",observe) ||
         !row("准备原版采样","两位主角坐前排。先准备，再从司机切到副驾。保持普通档。",prepare) ||
         !row("标记下一条指令","先标记，再按提示使用原版加速、减速。重复两轮。",mark) ||
         !row("保存本车样本","只新建 .\\PartnerDriveData 中的车型文件，不覆盖。",save) ||
@@ -90,19 +99,19 @@ bool setup() {
         if (h) api->add_hotkey_row(ctx(),page,h);
         else log("PD1 cannot register %s; use the menu",key.id);
     }
-    log("PD1 initialized. No watchers or driving until explicit action.");
+    log("PD1 initialized. Waiting up to 120s for paired passenger including rear seats. No auto-start of driving.");
     return true;
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶实验", "0.1.0", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶实验", "0.3.0", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶实验");
-    snprintf(out->version,sizeof out->version,"0.1.0");
+    snprintf(out->version,sizeof out->version,"0.3.0");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {

@@ -62,10 +62,13 @@ void configure() {
 void tick(int frames=1) { for(int i=0;i<frames;++i) onTick(nullptr,0.05); }
 std::string status() { char s[256]{}; onText(nullptr,s,sizeof s); return s; }
 void action(const char* label) { CHECK(actions.contains(label)); actions.at(label)(nullptr); }
-void hit(U i) { auto& k=keys.at(VK_NUMPAD0+i); k.callback(k.user,1,KEROSENE_HOTKEY_DOWN); }
+void hit(U i) {
+    constexpr U vk[]={VK_NUMPAD7,VK_NUMPAD1,VK_NUMPAD9,VK_NUMPAD3};
+    auto& k=keys.at(vk[i]); k.callback(k.user,1,KEROSENE_HOTKEY_DOWN);
+}
 void reset() {
     shutdownAddon(); w=World{}; actions.clear(); keys.clear(); note.clear(); messages.clear(); pressed=0; trigger=0;
-    CHECK(init(&host)==0); CHECK(actions.size()==10 && keys.size()==4);
+    CHECK(init(&host)==0); CHECK(actions.size()==12 && keys.size()==4);
     tick();
 }
 U bits(float f) { return std::bit_cast<U>(f); }
@@ -112,18 +115,69 @@ void apiTests() {
     w=World{}; w.story=false; CHECK(init(&host)!=0);
     w=World{}; w.unavailable=id::GET_ACTIVE_VEHICLE_MISSION_TYPE; CHECK(init(&host)!=0);
     pass("exact SDK, missing required native and version gates");
-    reset(); tick(120); CHECK(w.n==0 && w.calls==0 && !w.watches);
+    reset(); tick(120); CHECK(w.n==0 && !w.watches);
+    CHECK(!w.flowCalls && w.calls<150);
     start(); CHECK(w.n==0 && !w.watches);
-    pass("idle is silent, empty profile cannot drive");
+    pass("no watchers while waiting without the paired passenger, empty profile cannot drive");
     action("检查当前座位与任务"); CHECK(note.find("双人主驾")!=std::string::npos && !w.n && !w.watches);
     w.me=l; action("检查当前座位与任务"); CHECK(note.find("双人副驾")!=std::string::npos && !w.n && !w.watches);
     solo(); action("检查当前座位与任务"); CHECK(note.find("单人驾驶位")!=std::string::npos && !w.n && !w.watches);
-    pass("independent read-only driver and mission preflight");
+    CHECK(w.flowCalls==0);
+    pass("independent read-only driver and mission preflight, no heap walk");
     reset(); w.badWatch=id::SET_DRIVE_TASK_DRIVING_STYLE;
     action("准备原版采样"); CHECK(status()=="待采样" && w.n==0);
     pass("incomplete watcher registration fails closed");
 }
+void viewTests() {
+    for (int i=1;i<=4;++i) {
+        reset(); w.view=i; w.me=l; w.passengerSeat=1; action("检查当前座位与任务");
+        CHECK(w.reads>0 && !w.n && !w.unexpected);
+        std::string want=i==1?"style=00804040 cruiseBits=41BA0000 cruise=23.250":
+            i==2?"read_status=2":i==3?"read_status=7":"read_status=10";
+        bool ok=false;
+        for(auto& line:messages) if (line.find(want)!=std::string::npos) ok=true;
+        CHECK(ok);
+    }
+    pass("read-only task fields, mismatched build bytes, wrong car and empty task slot");
+}
+void autoTests() {
+    for (int seat:{1,2,4}) {
+        reset(); w.me=l; w.passengerSeat=seat; w.mission=0;
+        tick(60); CHECK(status()=="自动观察" && w.watches>0);
+        style(faster); tick(20); action("检查当前座位与任务");
+        CHECK(note.find("后排")!=std::string::npos && !w.n);
+        hit(3);
+    }
+    pass("real lead in a non-front passenger seat, task zero remains diagnostic");
+    reset(); w.me=l; w.passengerSeat=2; w.front=extra; tick(60);
+    CHECK(!w.watches && !w.n);
+    pass("mismatched rear seat occupant is not treated as the passenger lead");
+    reset(); w.me=l; w.mission=9; tick(60); CHECK(status()=="自动采样");
+    for (int k=0;k<4;++k) {
+        wander(k%2?normal:faster,k%2?12.f:26.f);
+        tick(82);
+    }
+    CHECK(status()=="等待确认顺序" && w.n==0);
+    solo(); start(); CHECK(w.n==0);
+    action("确认加减加减顺序"); CHECK(status()=="已载入样本" && w.n==0);
+    start(); CHECK(w.n==1 && w.written[0].arg[5]==faster);
+    hit(3);
+    pass("no extra marking, four groups plus one semantic confirmation, no self-start");
+    reset(); w.me=l; w.mission=7; tick(60); CHECK(status()=="自动观察");
+    for (int k=0;k<4;++k) {wander(k%2?normal:faster); tick(82);}
+    hit(3); action("确认加减加减顺序"); CHECK(!w.n && status()=="待采样");
+    pass("unproven route is recorded for diagnosis only");
+    reset(); w.me=l; w.mission=9; tick(60); style(faster); tick(82); style(normal); tick(82);
+    style(normal); tick(82); CHECK(status()=="自动观察"); hit(3); CHECK(!w.n);
+    pass("non-repeating automatic pattern disqualified");
+    reset(); solo(); tick(2500); CHECK(!w.n && !w.watches); w.me=l; w.driver=j; w.front=l; w.count=1;
+    tick(100); CHECK(!w.watches); action("自动采样"); tick(); CHECK(w.watches>0 && !w.n);
+    pass("automatic observation times out and can be rearmed manually");
+}
 void observeTests() {
+    reset(); solo(); action("仅观察原版调用"); hit(0); tick(5);
+    wander(); w.mission=9; tick(910); CHECK(w.n==0 && status()=="待采样" && w.flowCalls==1);
+    pass("solo control observation never qualifies as partner evidence, no periodic heap scans");
     reset(); w.me=l; w.mission=7; w.active=false; action("仅观察原版调用");
     CHECK(status()=="仅观察");
     hit(0); tick(7); style(normal,extra); style(faster);
@@ -231,6 +285,9 @@ void driveTests() {
     pass("unconfirmed initial task never receives a faster delta");
     solo(); w.react=true; start(); tick(910); CHECK(w.n==5 && !w.mission);
     pass("no GPS progress stops, no coordinate or forced-speed fallback");
+    solo(); start(); const auto previous=w.flowCalls; tick(265); CHECK(w.flowCalls==previous);
+    w.free=false; tick(22); CHECK(w.n==5 && !w.mission && w.flowCalls==previous+1);
+    pass("periodic story guard throttled, closes on changed flow");
     reset(); learn(false,true); solo(); start(); CHECK(w.n==3 && w.written[0].arg[5]==faster);
     verify(1,id::SET_DRIVE_TASK_MAX_CRUISE_SPEED,bits(35.f));
     action("切换普通和加速"); tick(15); CHECK(w.n==6 && w.written[3].arg[5]==normal);
@@ -281,7 +338,7 @@ int main() {
     shutdownAddon=std::bit_cast<KeroseneAddonShutdownFn>(GetProcAddress(module,"kerosene_addon_shutdown"));
     CHECK(info && init && shutdownAddon && GetProcAddress(module,"kerosene_addon_manifest"));
     std::puts("OFFLINE ONLY: actual ASI / simulated Kerosene host and mock ViceHook / synthetic events");
-    configure(); apiTests(); observeTests(); evidenceTests(); driveTests(); formatTests();
+    configure(); apiTests(); viewTests(); autoTests(); observeTests(); evidenceTests(); driveTests(); formatTests();
     shutdownAddon(); FreeLibrary(module);
     std::printf("%d groups passed. No game process, no live evidence.\n",countTests);
 }

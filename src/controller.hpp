@@ -1,10 +1,15 @@
 #pragma once
 #include "host.hpp"
+#include "task_read.hpp"
 
 namespace pd {
-enum Mode { Idle, Observing, Waiting, Ready, Window, Starting, Driving };
+enum Mode { Idle, Observing, Auto, Waiting, Ready, Window, Starting, Driving };
 struct Controller {
     Mode mode{};
+    driveview::Reader reader{};
+    bool armed=true, autoValid{}, pendingProof{}, collecting{};
+    U autoCheck=1000, armUntil=120000, autoOrigin{}, autoCalls{}, autoPrinted{}, padMarks{}, lastPad{}, nextPrint{};
+    bool padHeld{};
     Profile saved{}, candidate{};
     bool have{}, owns{}, queued{}, needFast{}, fast{}, watching{};
     U now{}, since{}, checked{}, deadline{}, firstAt{}, lastAt{}, phase{}, readyAt{}, launchAt{}, opIndex{}, opStart{};
@@ -28,6 +33,9 @@ struct Controller {
             for (U i=0; i<std::size(id::observed); ++i)
                 if (counts[i]) log("PD1 count %s %u",id::observed[i].name,counts[i]);
         }
+        if (mode==Auto)
+            log("PD1 auto-end phases=%u calls=%u pad=%u eligible=%u",phase,autoCalls,padMarks,U(autoValid));
+        armed=false;
         Batch pending{};
         const bool complete = observer.take(pending);
         observer.close();
@@ -59,25 +67,124 @@ struct Controller {
         return true;
     }
     void bind(const Scene& s) {
+        armed=false;
         driver=s.driver; car=s.car; passenger=s.front; wp=s.wp;
         since=checked=lastAt=now;
         observer.open(driver,car);
+    }
+    void arm() {
+        if (mode!=Idle) return tell("请先停止当前模式");
+        armed=true; autoCheck=now; armUntil=now+120000;
+        tell("等候双人副驾 · 从普通驾驶开始");
+    }
+    void tryAuto() {
+        if (!armed || now<autoCheck) return;
+        if (now>armUntil) { armed=false; return; }
+        autoCheck=now+1500;
+        Scene s;
+        if (const char* reason=s.read(true)) {
+            if (autoCheck<4000) log("PD1 auto-await %s",reason);
+            return;
+        }
+        if (s.me!=s.front || !s.pair() || !live(s.driver)) {
+            if (s.driver.valid() && s.me!=s.driver && !s.pair()) {
+                log("PD1 auto waiting: otherDriver=%d n=%d mission=%u passengerSlot=%d",int(s.other==s.driver),s.passengers,s.mission,s.passengerSlot);
+                autoCheck=now+5000;
+            }
+            return;
+        }
+        if (!freeRoam()) { log("PD1 auto waiting on free roam"); autoCheck=now+9000; return; }
+        if (!watchAll(true)) { armed=false; return; }
+        autoValid=watching && s.mission==route && roadCar(s.model) && invoke<BOOL>(id::IS_WAYPOINT_ACTIVE);
+        if (invoke<BOOL>(id::IS_WAYPOINT_ACTIVE)) s.wp=invoke<Vector3>(id::_GET_WAYPOINT_COORDS);
+        candidate=Profile{}; candidate.car=s.model;
+        bind(s); mode=Auto; phase=0; collecting=pendingProof=padHeld=false;
+        autoCalls=autoPrinted=padMarks=lastPad=0; nextPrint=nextStats=now;
+        reader={};
+        lastMission=s.mission;
+        log("PD1 auto-seat driver=other passenger=me physical_index=%d count=%d",s.passengerSlot,s.passengers);
+        log("PD1 auto-start seat=pair model=%016llX mission=%u wp=%d full=%u eligible=%u",
+            s.model,s.mission,invoke<BOOL>(id::IS_WAYPOINT_ACTIVE),U(watching),U(autoValid));
+        tell("自动记录中 · 原版加速、减速各两次 · 每次间隔 4 秒");
+    }
+    void confirm() {
+        if (!pendingProof || mode!=Idle || candidate.check()) return tell("暂无完整的自动样本");
+        saved=candidate; have=true; pendingProof=false;
+        log("PD1 paired auto-confirmed fast=%08X normal=%08X model=%016llX",saved.edge[0].style(),saved.edge[1].style(),saved.car);
+        tell("已确认两轮自动采样，单人试用已解锁");
+    }
+    void autoTick(const Scene& s,const Batch& b) {
+        if (!s.pair() || s.driver!=driver || s.me!=passenger || s.car!=car || !live(driver))
+            return stop("自动记录结束，座位或车辆变化");
+        const bool point=invoke<BOOL>(id::IS_WAYPOINT_ACTIVE)!=0;
+        if (!point || s.mission!=route || s.model!=candidate.car ||
+            dist(wp,invoke<Vector3>(id::_GET_WAYPOINT_COORDS))>8.f) autoValid=false;
+        KeroPadStateV1 pad{}; pad.size=sizeof pad;
+        if (api->pad_state(ctx(),&pad)==KEROSENE_OK && pad.connected) {
+            const bool combo=(pad.buttons & KEROSENE_PAD_RIGHT) && ((pad.buttons|pad.pressed)&KEROSENE_PAD_X);
+            if (combo && !padHeld && (lastPad==0 || now-lastPad>700)) {
+                ++padMarks; lastPad=now;
+                log("PD1 auto-pad t=%u toggle=%u mission=%u calls=%u",now,padMarks,s.mission,autoCalls);
+            }
+            padHeld=combo;
+        }
+        reader.report(s,now,padMarks,lastPad==now);
+        if (now>=nextPrint) { autoPrinted=0; nextPrint=now+10000; }
+        if (now>=nextStats || lastMission!=s.mission) {
+            if (autoPrinted<25) {
+                log("PD1 auto-state t=%u mission=%u wp=%d speed_mps=%.2f calls=%u pad=%u eligible=%u",
+                    now,s.mission,int(point),s.speed,autoCalls,padMarks,U(autoValid));
+                ++autoPrinted;
+            }
+            nextStats=now+4000; lastMission=s.mission;
+        }
+        for (U i=0;i<b.n;++i) {
+            auto e=b.data[i]; ++autoCalls;
+            if (autoPrinted<25) { trace(e,"automatic",phase+1); ++autoPrinted; }
+            if (!autoValid) continue;
+            if (!collecting) {
+                if (now-since<1000 || (phase && now-lastAt<2000)) { autoValid=false; continue; }
+                autoOrigin=e.ms; collecting=true;
+            }
+            e.call.ms=e.ms-autoOrigin;
+            if (!candidate.edge[phase].append(e.call)) autoValid=false;
+            lastAt=now;
+        }
+        if (autoValid && collecting && now-lastAt>=1300) {
+            auto& e=candidate.edge[phase];
+            if (!e.style() || (phase>=2 && !candidate.edge[phase-2].repeats(e))) {
+                autoValid=false;
+                log("PD1 auto-diagnostic: missing style or different repeats");
+            } else {
+                collecting=false; ++phase;
+                log("PD1 auto-edge %u count=%u style=%08X",phase,e.n,e.style());
+                if (phase==4) {
+                    if (const char* why=candidate.check()) return stop(why);
+                    pendingProof=true;
+                    return stop("两轮匹配 · 请确认刚才顺序为加、减、加、减");
+                }
+                tell(phase%2?"已记录一次变化，下一次原版减速":"已记录一次变化，下一次原版加速");
+            }
+        }
+        if (now-since>300000) stop("自动记录结束，未形成完整证据");
     }
     void observe() {
         if (mode!=Idle) return tell("请先结束当前操作");
         Scene s;
         if (const char* why=s.read(true)) return tell(why);
-        if (!freeRoam() || !s.pair() || !live(s.other) || s.front!=s.me)
-            return tell("仅观察需要自由活动中主角坐副驾，搭档驾驶");
+        if (!s.solo() && !(s.pair() && live(s.other) && s.front==s.me))
+            return tell("仅观察限主角坐副驾由搭档驾驶，或主角单独驾驶");
+        if (!freeRoam()) return tell("未确认自由活动，请稍后重试");
         if (!watchAll(true)) return;
         bind(s); mode=Observing; phase=0; seen=shown=0;
         for (auto& n:counts) n=0;
         lastMission=s.mission; nextStats=reportAt=now;
-        log("PD1 observation t=%u mission=%u model=%016llX full=%u",now,s.mission,s.model,U(watching));
-        tell("仅观察 45 秒 · 指令前按标记 · 不解锁驾驶");
+        log("PD1 observation t=%u mission=%u model=%016llX full=%u seat=%s",now,s.mission,s.model,U(watching),s.solo()?"solo":"pair");
+        tell(s.solo()?"单人对照观察 45 秒 · 不解锁驾驶":"仅观察 45 秒 · 指令前按标记 · 不解锁驾驶");
     }
     void observeTick(const Scene& s,const Batch& b) {
-        if (!s.pair() || s.driver!=driver || s.me!=passenger || s.car!=car || !live(s.driver))
+        const bool seat = passenger.valid() ? s.pair() && s.me==passenger : s.solo();
+        if (!seat || s.driver!=driver || s.car!=car || !live(s.driver))
             return stop("观察结束，驾驶位或搭档已变化");
         if (now>=reportAt) { reportAt=now+10000; shown=0; }
         if (now>=nextStats || s.mission!=lastMission) {
@@ -99,7 +206,7 @@ struct Controller {
         if (!begin(s)) return;
         if (!s.pair() || !live(s.other)) return tell("采样需要两位真实主角坐在前排");
         if (!watchAll()) return;
-        candidate=Profile{}; candidate.car=s.model;
+        candidate=Profile{}; candidate.car=s.model; pendingProof=false;
         bind(s);
         mode=Waiting; phase=0; readyAt=0; firstAt=0;
         log("PD1 capture build=%u model=%016llX mission=%u",build,s.model,s.mission);
@@ -108,6 +215,10 @@ struct Controller {
     void mark() {
         if (mode==Observing) {
             ++phase;
+            if (!passenger.valid()) {
+                log("PD1 observation-mark %u t=%u expected=solo-control",phase,now);
+                return tell("单人对照已标记，不会记录为搭档指令");
+            }
             log("PD1 observation-mark %u t=%u expected=%s",phase,now,phase%2?"faster":"normal");
             return tell(phase%2?"已标记 · 现在选择原版加速":"已标记 · 现在选择原版减速");
         }
@@ -247,17 +358,22 @@ struct Controller {
         if (!std::isfinite(dt) || dt<0) dt=0;
         now+=U(std::clamp(dt*1000.+.5,1.,1000.));
         observer.clock.store(now);
-        if (mode==Idle) return;
+        if (mode==Idle) { tryAuto(); return; }
         Batch b{};
         if (!observer.take(b)) return stop("监听丢帧，已停止本轮",false);
         if (moving() && b.n) { trace(b.data[0],"external",0); return stop("游戏脚本已介入，停止复用",false); }
         if (dt>1.0) return stop("游戏长时间暂停，已停止");
-        if (now-checked>=650) {
+        // getFlowState is a heap scan (238-277 ms on the target). No periodic
+        // heap walks during observation. During replay prioritize takeover and
+        // ownership checks, then refresh the story guard infrequently.
+        if (moving() && manual()) return stop("已手动接管");
+        if (moving() && now-checked>=15000) {
             checked=now;
             if (!freeRoam()) return stop("已离开自由活动或剧情状态不可读");
         }
         Scene s;
-        if (const char* why=s.read(mode==Observing)) return stop(why);
+        if (const char* why=s.read(mode==Observing || mode==Auto)) return stop(why);
+        if (mode==Auto) return autoTick(s,b);
         if (mode==Observing) return observeTick(s,b);
         if (s.car!=car || s.model!=(learning()?candidate.car:saved.car) || dist(s.wp,wp)>8.f)
             return stop("车辆或目标已变更，已停止");
