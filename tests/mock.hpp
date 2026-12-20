@@ -23,21 +23,21 @@ struct World {
     int wanted{}, count=1, passengerSeat=0;
     int category=-1, engines{};
     U catalogMask{};
-    bool unseated{},onDeck{},attached{},touching{},standing{};
+    bool unseated{};
     U mission=0;
     float actual=0.f;
     U state{};
     bool firing{}, preventRelease{}, boat{}, bike{};
     int view=1, reads{};
     U taskKind{}, style{}, speed{}, pad{};
-    Q model=key, unavailable{}, badWatch{};
+    Q model=key, unavailable{};
     Ped me=j, driver=j, front=l;
     Vehicle car=vehicle;
     Vector3 destination{}, forward{1,0,0};
     float stickY{}, stickX{}, brake{};
     Vector3 wp{1800,200,7}, at{10,20,8};
     Request request{}, written[96]{};
-    int n{},calls{},watches{},unexpected{},flowCalls{};
+    int n{},calls{},unexpected{},flowCalls{};
 
 };
 } // namespace mock
@@ -47,4 +47,3 @@ struct World {
 #define MOCK_API extern "C" __declspec(dllimport)
 #endif
 MOCK_API mock::World* pd_test_world();
-MOCK_API void test_vessel_event(bool same);

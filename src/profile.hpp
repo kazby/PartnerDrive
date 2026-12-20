@@ -1,4 +1,4 @@
-// Measured on GTA VI 1.0.2.1, 2026-12-20. See the included verification log.
+// Measured on GTA VI 1.0.2.1, 2026-12-20. See the accompanying verification notes.
 // Defaults measured from native commands. Optional custom speeds keep both modes and styles.
 #pragma once
 #include <algorithm>

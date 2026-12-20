@@ -29,20 +29,26 @@ std::map<std::string,KeroActionFn> actions;
 std::map<U,KeroHotkeyDescV1> keys;
 std::string note;
 std::map<std::string,KeroIntFn> items;
-std::vector<std::string> messages;
+U pageCount{},shortcutRows{},shortcutLinks{},savedCount{},logCalls{},menuState{};
 U pressed{};
 float trigger{};
 int countTests{};
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL line %d: %s. last notice: %s\n",__LINE__,#x,note.c_str()); \
-   for(auto& msg:messages) std::fprintf(stderr,"%s\n",msg.c_str()); std::exit(2); } } while(0)
+   std::exit(2); } } while(0)
 void pass(const char* label) {
-    CHECK(!w.unexpected); ++countTests;
+    CHECK(!w.unexpected && !logCalls); ++countTests;
     std::printf("PASS %02d %s\n",countTests,label);
 }
 void configure() {
     host={}; host.size=sizeof host; host.abi_major=1; host.abi_minor=3;
     host.game_build=build; host.kerosene_minor=14; host.kerosene_version="0.14.0-alpha";
-    host.menu_create=[](void*,const char*)->U{return 1;};
+    host.menu_create=[](void*,const char* name)->U{
+        CHECK(!strcmp(name,pageCount?"自定义按键":"搭档驾驶")); return ++pageCount;
+    };
+    host.add_link=[](void*,U page,const char* name,const char*,U target)->U{
+        CHECK(page==1 && target==2 && !strcmp(name,"自定义按键")); return ++shortcutLinks;
+    };
+    host.item_set_saved=[](void*,U h,int save)->int{CHECK(h && save); ++savedCount; return 0;};
     host.add_action=[](void*,U,const char* title,const char*,KeroActionFn fn,void*)->U{actions[title]=fn;return 1;};
     host.add_toggle=[](void*,U,const char* title,const char*,int,KeroToggleFn fn,void*)->U{items[title]=fn;return 1;};
     host.add_int=[](void*,U,const char* title,const char*,int,int lo,int hi,int step,const char*,KeroIntFn fn,void*)->U{
@@ -53,9 +59,9 @@ void configure() {
     host.subscribe=[](void*,U kind,KeroEventFn cb,void*)->int{
         CHECK(kind==KEROSENE_EVENT_EFFECTS_OFF); onOff=cb; return 1;
     };
-    host.log=[](void*,int,const char* msg){messages.emplace_back(msg);};
+    host.log=[](void*,int,const char*){++logCalls;};
     host.notify=[](void*,const char* s){note=s;};
-    host.get_state=[](void*)->U{return 0;};
+    host.get_state=[](void*)->U{return menuState;};
     host.key_state=[](void*,U k)->U{return (k==pressed)?1u:0u;};
     host.pad_state=[](void*,KeroPadStateV1* out)->int{out->connected=1; out->buttons=w.pad; out->left_x=w.stickX; out->left_y=w.stickY; out->left_trigger=w.brake; out->right_trigger=trigger;return 0;};
     host.model_key=[](void*,const char* n)->Q{
@@ -63,20 +69,44 @@ void configure() {
         if (!strcmp(n,"freight")) return 305;
         return !strcmp(n,"emerus")?key:(!strcmp(n,"furia")?altKey:(!strcmp(n,"sanchez")?301:(!strcmp(n,"dinghy")?302:(!strcmp(n,"kayak")?303:0))));};
     host.register_hotkey=[](void*,const KeroHotkeyDescV1* d)->U{
-        CHECK(d->mods==KEROSENE_MOD_CTRL); keys[d->key]=*d; return U(keys.size());
+        CHECK(d && d->size==sizeof *d && d->callback && d->user && d->name && d->id);
+        CHECK(d->flags==(KEROSENE_HOTKEY_KEEP_FROM_GAME|KEROSENE_HOTKEY_IN_VEHICLE));
+        CHECK(!d->pad || std::popcount(d->pad)==2);
+        CHECK(!keys.contains(d->key)); keys[d->key]=*d; return U(keys.size());
     };
-    host.add_hotkey_row=[](void*,U,U)->U{return 1;};
+    host.add_hotkey_row=[](void*,U page,U hk)->U{
+        CHECK(page==2 && hk==shortcutRows+1 && hk<=keys.size()); return ++shortcutRows;
+    };
 }
 void tick(int frames=1) { for(int i=0;i<frames;++i) onTick(nullptr,0.05); }
 std::string status() { char s[256]{}; onText(nullptr,s,sizeof s); return s; }
 void action(const char* label) { CHECK(actions.contains(label)); actions.at(label)(nullptr); }
-void hit(U i) {
-    constexpr U vk[]={VK_NUMPAD7,VK_NUMPAD1,VK_NUMPAD9,VK_NUMPAD3};
-    auto& k=keys.at(vk[i]); k.callback(k.user,1,KEROSENE_HOTKEY_DOWN);
+void hit(U i,U event=KEROSENE_HOTKEY_DOWN) {
+    constexpr U vk[]={0,'L',VK_NUMPAD9,VK_NUMPAD3};
+    auto& k=keys.at(vk[i]); k.callback(k.user,1,event);
+}
+// Simulate dispatch of registered rows only. Kerosene owns input and timing.
+void chord(U pad,bool fresh=true) {
+    w.pad=pad;
+    for (const auto& kv:keys) {
+        const auto& k=kv.second;
+        if (fresh && k.pad && k.pad==pad && !menuState) k.callback(k.user,1,KEROSENE_HOTKEY_DOWN);
+    }
+    tick(); w.pad=0; tick();
+}
+void keyPress(U vk,U mods=0) {
+    pressed=vk;
+    for (const auto& kv:keys) {
+        const auto& k=kv.second;
+        if (vk && vk==k.key && mods==k.mods && !menuState) k.callback(k.user,1,KEROSENE_HOTKEY_DOWN);
+    }
+    tick(); pressed=0; tick();
 }
 void reset() {
-    shutdownAddon(); w=World{}; items.clear(); actions.clear(); keys.clear(); note.clear(); messages.clear(); pressed=0; trigger=0;
-    CHECK(init(&host)==0); CHECK(actions.size()==7 && items.size()==4 && keys.size()==4);
+    shutdownAddon(); CHECK(!logCalls); w=World{}; items.clear(); actions.clear(); keys.clear(); note.clear(); pressed=0; trigger=0;
+    menuState=pageCount=shortcutRows=shortcutLinks=savedCount=0;
+    CHECK(init(&host)==0); CHECK(actions.size()==4 && items.size()==3 && keys.size()==4);
+    CHECK(pageCount==2 && shortcutLinks==1 && shortcutRows==4 && savedCount==3);
     tick();
 }
 U bits(float f) { return std::bit_cast<U>(f); }
@@ -98,58 +128,65 @@ void verify() {
     w.hookv++; CHECK(init(&host)!=0); w.hookv--;
     w.unavailable=id::VEHICLE_482; CHECK(init(&host)!=0); w.unavailable=0;
     pass("wrong game, host, hook, story or missing native refused");
+    host.kerosene_patch=1; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.kerosene_patch=0;
+    host.kerosene_minor=15; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.kerosene_minor=14;
+    host.abi_minor=2; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.abi_minor=3;
+    CHECK(keys.empty() && !pageCount && !w.n && !w.calls);
+    pass("unverified 0.14.1 and 0.15.0 or ABI 1.2 rejected before registering controls");
+    const auto reg=host.register_hotkey;
+    host.register_hotkey=nullptr; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.register_hotkey=reg;
+    const U fullSize=host.size;
+    host.size=offsetof(KeroseneApiV1,pad_state); CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.size=fullSize;
+    CHECK(keys.empty() && !pageCount && !w.n);
+    pass("missing hotkey support or truncated host interface refused without side effects");
     solo(); tick(400); CHECK(!w.n && !w.reads); pass("no automatic driving or task reads on idle solo load");
-    action("一次检查全部车型"); tick(5);
-    CHECK(note.find("只读核对")!=std::string::npos); tick(90);
-    CHECK(!w.n && !w.reads && note.find("已核对 327")!=std::string::npos);
-    int scanned=0,blocks=0; std::string body;
-    for(const auto& line:messages) {
-        if(line.find("PD9 block first=")!=0) continue;
-        CHECK(line.size()<=400);
-        int offset=0,n=0; CHECK(sscanf_s(line.c_str(),"PD9 block first=%d n=%d",&offset,&n)==2);
-        CHECK(offset==scanned && n>0 && n<=16);
-        auto payload=line.substr(line.find("data=")+5); CHECK(payload.size()==22u*size_t(n));
-        body+=payload; scanned+=n; ++blocks;
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.0.0"));
+    CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
+    CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
+    CHECK(w.calls==0 && !logCalls);
+    pass("release UI has no observation or debug actions; idle is silent and does not call game natives");
+    constexpr U rbDown=KEROSENE_PAD_RB|KEROSENE_PAD_DOWN;
+    constexpr U rightSquare=KEROSENE_PAD_X|KEROSENE_PAD_RIGHT;
+    constexpr U oldToggle=KEROSENE_PAD_R3|KEROSENE_PAD_RIGHT;
+    CHECK(!strcmp(keys.at('L').id,"start") && !keys.at('L').mods && keys.at('L').pad==rbDown);
+    CHECK(!strcmp(keys.at(0).id,"normal") && !keys.at(0).mods && !keys.at(0).pad);
+    CHECK(!strcmp(keys.at(VK_NUMPAD9).id,"change") && keys.at(VK_NUMPAD9).mods==KEROSENE_MOD_CTRL && keys.at(VK_NUMPAD9).pad==rightSquare);
+    CHECK(!strcmp(keys.at(VK_NUMPAD3).id,"stop") && keys.at(VK_NUMPAD3).mods==KEROSENE_MOD_CTRL && !keys.at(VK_NUMPAD3).pad);
+    pass("four rebindable keyboard and gamepad rows, vehicle-only, speed values marked for persistence");
+    solo(); chord(KEROSENE_PAD_RB); chord(KEROSENE_PAD_DOWN); chord(oldToggle); chord(rbDown,false);
+    keyPress(VK_NUMPAD7,KEROSENE_MOD_CTRL); keyPress(VK_NUMPAD1,KEROSENE_MOD_CTRL); tick(30);
+    CHECK(w.n==0); hit(1,KEROSENE_HOTKEY_REPEATED); hit(1,KEROSENE_HOTKEY_UP); CHECK(w.n==0);
+    menuState=KEROSENE_STATE_MENU_OPEN; chord(rbDown); keyPress('L'); CHECK(!w.n); menuState=0;
+    chord(rbDown); tick(20); CHECK(w.n==2 && w.state==3);
+    chord(KEROSENE_PAD_RB); tick(20); CHECK(w.n==2);
+    chord(rbDown); tick(20); CHECK(w.n==3 && w.taskKind==548);
+    pass("RB+Down toggles, R1 alone and unpaired keys do nothing, repeat and release ignored");
+    solo(); keyPress('L'); tick(21); CHECK(w.n==2 && w.state==3);
+    keyPress('L'); tick(20); CHECK(w.n==3 && w.taskKind==548);
+    pass("L without modifiers launches and returns to manual");
+    solo();
+    auto& toggle=keys.at('L'); toggle.key='J'; toggle.mods=KEROSENE_MOD_ALT; toggle.pad=oldToggle;
+    keys.at(VK_NUMPAD9).pad=KEROSENE_PAD_LEFT|KEROSENE_PAD_X;
+    keys.at(0).pad=KEROSENE_PAD_R3|KEROSENE_PAD_UP;
+    keys.at(VK_NUMPAD3).pad=KEROSENE_PAD_L3|KEROSENE_PAD_RIGHT;
+    keyPress('L'); chord(rbDown); tick(12); CHECK(!w.n);
+    keyPress('J',KEROSENE_MOD_ALT); tick(20); CHECK(w.n==2 && w.state==3);
+    chord(rightSquare); tick(25); CHECK(w.n==2 && w.state==3);
+    chord(keys.at(VK_NUMPAD9).pad); tick(18); CHECK(w.n==3 && w.state==2);
+    chord(keys.at(VK_NUMPAD3).pad); tick(20); CHECK(w.taskKind==548);
+    chord(keys.at(0).pad); tick(20); CHECK(w.state==2);
+    chord(oldToggle); tick(16); CHECK(w.taskKind==548);
+    pass("host-rebound keys for all four actions replace old inputs without a hardwired fallback");
+    solo(); keys.at('L').pad=keys.at('L').key=0;
+    chord(rbDown); keyPress('L'); CHECK(!w.n); action("加速出发"); tick(20);
+    CHECK(w.n==2 && w.state==3); action("结束驾驶"); tick(20); CHECK(w.taskKind==548);
+    pass("clearing bindings keeps menu controls functional");
+    for(int seat: {0,1,2,7}) {
+        reset(); w.me=l; w.driver=j; w.passengerSeat=seat; w.taskKind=482; hit(1); tick(20);
+        CHECK(!w.n && !w.reads);
     }
-    CHECK(scanned==327 && blocks==21);
-    CHECK(body.find("0000000000000130330002")!=std::string::npos);
-    CHECK(body.find("0000000000000131380002")!=std::string::npos);
-    pass("catalog fits 21 blocks under the host log budget, preserving 327 records");
-    pass("one-shot vehicle catalog scans 327 distinct names, no spawn, task or memory queries");
-    reset(); w.me=l; w.passengerSeat=1; w.taskKind=482; w.speed=bits(35.f); w.style=ordinary.flags;
-    items.at("自动观察搭档")(nullptr,1); tick(50); CHECK(w.reads && !w.n); action("检查当前座位与任务");
-    CHECK(note.find("后排")!=std::string::npos && note.find("04199003")!=std::string::npos);
-    hit(1); CHECK(!w.n); pass("automatic observation from the rear seat is read-only");
-    for (int test=0;test<5;++test) {
-        solo(); w.me=j; w.driver=l; w.unseated=true; w.model=302; w.taskKind=482;
-        w.state=2; w.speed=bits(35.f); w.style=ordinary.flags;
-        w.onDeck=test==0; w.attached=test==1; w.touching=test==2 || test==3; w.standing=test==2 || test==4;
-        items.at("自动观察搭档")(nullptr,1); tick(20);
-        CHECK(!w.n && (bool(w.reads)==(test<3)));
-        if (test<3) {
-            CHECK(status().find("只读")!=std::string::npos); action("检查当前座位与任务");
-            CHECK(note.find("甲板")!=std::string::npos);
-            w.onDeck=w.attached=w.touching=w.standing=false;
-            int reads=w.reads; tick(120); CHECK(w.reads==reads && status().find("只读")==std::string::npos);
-        }
-        hit(1); tick(20); CHECK(!w.n && !w.engines);
-    }
-    pass("deck-only observation with exact boat contact, detached and shore cases, no commands");
-    solo(); w.me=l; w.driver=j; w.model=302; w.category=9; w.onDeck=w.unseated=true; w.taskKind=543;
-    w.destination=w.wp; w.speed=bits(15.f); w.style=0x00800000;
-    items.at("自动观察搭档")(nullptr,1); tick(5); test_vessel_event(false); test_vessel_event(true); tick(20);
-    int seen=0;
-    for (const auto& message: messages) {
-        if (message.find("PD7 original native=")!=std::string::npos) {
-            CHECK(message.find("driver=1 speed=15.0000 style=00800000 p5=15.0000 flags=4 deltaWP=0.0 dz=0.000")!=std::string::npos);
-            ++seen;
-        }
-    }
-    CHECK(seen==1 && !w.n);
-    pass("original partner timing capture filters by exact boat and pilot");
-    solo(); w.driver=extra; w.unseated=w.onDeck=true;
-    items.at("自动观察搭档")(nullptr,1); tick(80); CHECK(!w.n && !w.reads);
-    pass("deck observation cannot borrow a different driver's vehicle");
+    solo(); w.unseated=true; w.driver=l; hit(1); tick(20); CHECK(!w.n && !w.reads);
+    pass("passenger and deck attempts are rejected without borrowing another driver");
     reset(); w.driver=l; w.me=j; w.front=j; hit(0); CHECK(!w.n); pass("player in passenger seat cannot take over");
     reset(); w.count=3; w.front=extra; w.me=w.driver=l; hit(1); tick(24);
     CHECK(w.n==2 && status().find("露西娅")!=std::string::npos); w.count=1; tick(30);
@@ -185,9 +222,8 @@ void verify() {
     pressed=0; trigger=0; tick(22); CHECK(w.n==0); pass("steering cancels pending activation");
     solo(); trigger=0.8f; hit(1); tick(105); trigger=0; tick(); CHECK(w.n==0); pass("no delayed start after throttle handoff expired");
     solo(); w.taskKind=0x40000224; hit(1); CHECK(!w.n);
-    w.taskKind=548; hit(0); tick(330); CHECK(w.n==4 && w.style==hurry.flags && w.state==3);
-    CHECK(w.written[2].arg[2]==2 && w.written[3].arg[2]==3);
-    pass("stationary 548, automatic trial 3-2-3 using only the measured native");
+    w.taskKind=548; hit(1); tick(330); CHECK(w.n==2 && w.style==hurry.flags && w.state==3);
+    pass("stationary 548, no automatic switching in release mode");
     startFast(); CHECK(w.mission==0); pass("two-cell vehicle, mode, packed vector, target, style, confirmed 482");
     hit(2); tick(23); CHECK(w.n==3 && w.style==0x04199003 && w.speed==bits(35.f));
     hit(2); tick(21); CHECK(w.n==4 && w.style==0x44180014 && w.speed==bits(80.f));
@@ -199,16 +235,16 @@ void verify() {
     items.at("普通档时速")(nullptr,85); hit(2); tick(20); CHECK(w.speed==bits(85.f/3.6f) && w.style==ordinary.flags);
     items.at("自定义巡航时速")(nullptr,0); tick(30); CHECK(w.speed==bits(35.f)); pass("per-mode custom targets and restore");
     solo(); items.at("自定义巡航时速")(nullptr,1); items.at("加速档时速")(nullptr,120);
-    hit(0); tick(340); CHECK(w.speed==bits(80.f)); pass("trial bypasses custom speed");
+    hit(1); tick(340); CHECK(w.speed==bits(120.f/3.6f)); pass("custom speed retained at startup");
     startFast(); pressed='S'; tick(); CHECK(w.taskKind==548); pass("keyboard takeover");
     startFast();
-    CHECK(keys.at(VK_NUMPAD1).pad==(KEROSENE_PAD_RIGHT|KEROSENE_PAD_R3));
+    CHECK(keys.at('L').pad==rbDown);
     w.stickY=.72f; tick(); CHECK(w.taskKind==548);
     startFast(); w.stickX=-.7f; tick(); CHECK(w.taskKind==548);
     startFast(); w.brake=.45f; tick(); CHECK(w.taskKind==548);
-    pass("gamepad toggle is registered without R1, both axes and L2 take over");
+    pass("both axes and L2 take over");
     startFast(); trigger=.5f; tick(); CHECK(w.taskKind==548); pass("trigger takeover");
-    startFast(); w.pad=KEROSENE_PAD_RIGHT|KEROSENE_PAD_X; tick(55); CHECK(w.n==3 && w.style==ordinary.flags);
+    startFast(); w.pad=rightSquare; hit(2); tick(25); hit(2,KEROSENE_HOTKEY_REPEATED); tick(30); CHECK(w.n==3 && w.style==ordinary.flags);
     pass("held pad combo changes once");
     startFast(); w.driver=l; tick(10); CHECK(w.n==2); pass("lost seat never clears another driver");
     startFast(); w.taskKind=485; tick(60); CHECK(w.n==2); pass("unrelated task never cleared");
@@ -319,9 +355,9 @@ void verify() {
     CHECK(w.n==2 && w.taskKind==482); pass("boat stop never clears a replacement 482");
     solo(); w.category=9; w.model=302; w.actual=10; hit(1); tick(30); w.destination.y+=500; hit(3); tick(25);
     CHECK(w.n==2 && (w.taskKind&2047)==543); pass("different 543 destination cannot be cleared by takeover");
-    solo(); w.category=9; w.model=302; w.actual=10; hit(0); tick(325);
-    CHECK(w.n==4 && w.speed==bits(15.f)); w.active=false; tick(15); CHECK(w.taskKind==550);
-    pass("automatic boat trial 15 to 4 to 15, waypoint removal verified");
+    solo(); w.category=9; w.model=302; w.actual=10; hit(1); tick(325);
+    CHECK(w.n==2 && w.speed==bits(15.f)); w.active=false; tick(15); CHECK(w.taskKind==550);
+    pass("boat holds current speed until waypoint removal");
     solo(); w.category=9; w.model=302; w.actual=2; hit(1);
     for (int frame=0;frame<1080;++frame) { w.at.x-=0.1f; tick(); }
     CHECK((w.taskKind&2047)==543 && status().find("倒船中")!=std::string::npos && w.n==2);

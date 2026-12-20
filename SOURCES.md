@@ -1,4 +1,4 @@
-# PartnerDrive 0.12.0 依赖与来源
+# PartnerDrive 1.0.0 依赖与来源
 
 本目录的 `src` 实现独立 Kerosene 扩展。`tests` 提供离线模拟宿主。运行实际插件只需要 `PartnerDrive.asi` 和已有的 Kerosene、ViceHook。
 

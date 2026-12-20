@@ -111,17 +111,6 @@ MOCK_API U getGameVersion() { return w.game; }
 MOCK_API U getHookVersion() { return w.hookv; }
 MOCK_API bool gameStoryKnown() { return w.story; }
 MOCK_API BOOL getFlowState(int* out) { ++w.flowCalls; out[0]=1; out[1]=w.free; out[2]=0; out[3]=1; return w.readFlow; }
-using Watcher = void (*)(Q,const Q*,int,const Q*);
-static Watcher vw{};
-MOCK_API BOOL nativeWatch(Q nativeId,Watcher callback) {
-    if (nativeId!=id::VESSEL_543) return TRUE;
-    ++w.watches; vw=callback; return TRUE;
-}
-MOCK_API void test_vessel_event(bool same) {
-    if (!vw) std::abort();
-    Q args[10]={w.driver.a,w.driver.b,w.car.a,w.car.b+Q(!same),0,0,w.speed,w.style,std::bit_cast<U>(15.f),4};
-    std::memcpy(args+4,&w.wp,sizeof w.wp); vw(id::VESSEL_543,args,10,nullptr);
-}
 MOCK_API BOOL nativeExists(Q i) { return i!=w.unavailable; }
 MOCK_API void nativeInit(Q i) { w.request={}; w.request.id=i; }
 MOCK_API void nativePush64(Q a) {
@@ -157,13 +146,6 @@ MOCK_API Q* nativeCall() {
     case IS_ENTITY_DEAD: require(2); return result(int(p==w.me && w.dead));
     case IS_PED_DEAD_OR_DYING: require(3); return result(int(w.dead));
     case GET_VEHICLE_PED_IS_USING: require(3); return result(w.unseated && p==w.me ? Vehicle{}:w.car);
-    case IS_PED_ON_SPECIFIC_VEHICLE: case IS_ENTITY_ATTACHED_TO_ENTITY: case IS_ENTITY_TOUCHING_ENTITY: {
-        require(4); Entity v{a[2],a[3]};
-        if (p!=w.me || v!=w.car) std::abort();
-        return result(int(r.id==IS_PED_ON_SPECIFIC_VEHICLE?w.onDeck:
-            r.id==IS_ENTITY_ATTACHED_TO_ENTITY?w.attached:w.touching));
-    }
-    case IS_PED_ON_VEHICLE: require(3); return result(int(w.standing));
     case GET_PED_IN_VEHICLE_SEAT: require(3); return result(U(a[2])==0xffffffffU?w.driver:
          U(a[2])==U(w.passengerSeat)?w.front:Ped{});
     case GET_VEHICLE_NUMBER_OF_PASSENGERS: require(2); return result(w.count);
@@ -178,12 +160,9 @@ MOCK_API Q* nativeCall() {
     case IS_WAYPOINT_ACTIVE: require(0); return result(int(w.active));
     case _GET_WAYPOINT_COORDS: require(0); return result(w.wp);
     case GET_ACTIVE_VEHICLE_MISSION_TYPE: require(2); return result(w.mission);
-    case WATER_CONTACT: require(2); return result(1);
     case START_ENGINE: require(5);
         if (p!=w.car || !a[2] || !a[3] || a[4]) std::abort();
         ++w.engines; return result(0);
-    case MODEL_VALID: case MODEL_VEHICLE: require(1); return result(int(a[0]!=0));
-    case MODEL_SEATS: require(1); return result(2);
     case MODEL_CLASS0: require(1); return result(int(a[0]<301 || a[0]>305));
     case MODEL_CLASS1: case MODEL_CLASS2: case MODEL_CLASS5: require(1); return result(0);
     case MODEL_TWO_WHEEL: require(1); return result(int(a[0]==301 || a[0]==304 || (w.bike && a[0]==w.model)));
@@ -192,7 +171,7 @@ MOCK_API Q* nativeCall() {
     case IS_THIS_MODEL_A_BOAT: require(1);
         return result(int(a[0]==302 || a[0]==303 || (w.boat && a[0]==w.model)));
     case IS_PED_ON_ANY_BIKE: require(2); if (p!=w.driver) std::abort(); return result(int(w.bike));
-    case IS_PED_SHOOTING: case IS_PED_DOING_DRIVEBY: require(2); if (p!=w.me) std::abort(); return result(int(w.firing));
+    case IS_PED_SHOOTING: require(2); if (p!=w.me) std::abort(); return result(int(w.firing));
     case HAS_482: require(2); if (p!=w.car) std::abort(); return result(int((w.taskKind&2047)==482));
     case STATE_482: require(2); if (p!=w.car) std::abort(); return result(w.state);
     case VESSEL_543: {

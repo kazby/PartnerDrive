@@ -30,19 +30,10 @@ inline constexpr uint64_t HAS_482 = 0xBCC93DCE29E0A883ULL;
 inline constexpr uint64_t STATE_482 = 0xC6FC12853E50A12CULL;
 inline constexpr uint64_t CLEAR_VEHICLE = 0x7283AAD6EBE439B3ULL;
 inline constexpr uint64_t IS_PED_SHOOTING = 0x32F80E5ECB9E97D7ULL;
-inline constexpr uint64_t IS_PED_DOING_DRIVEBY = 0xE4070D404D3F7933ULL;
 inline constexpr uint64_t IS_THIS_MODEL_A_BOAT = 0xA48BC4EA86630383ULL;
 inline constexpr uint64_t IS_PED_ON_ANY_BIKE = 0x94C74948338D2A83ULL;
-inline constexpr uint64_t WATER_CONTACT = 0x53BB98DC221A3EDAULL;
 inline constexpr uint64_t START_ENGINE = 0x3465D18749B305EBULL;
-inline constexpr uint64_t IS_PED_ON_SPECIFIC_VEHICLE = 0xA650C44D13A0991BULL;
-inline constexpr uint64_t IS_ENTITY_ATTACHED_TO_ENTITY = 0x6B68FAC1EAB5C3ADULL;
-inline constexpr uint64_t IS_ENTITY_TOUCHING_ENTITY = 0xB3C37BDC65DCFB59ULL;
-inline constexpr uint64_t IS_PED_ON_VEHICLE = 0x8671A054988DD514ULL;
-// Vehicle model queries, see catalog.hpp. MODEL_* predicate labels are local.
-inline constexpr uint64_t MODEL_VALID = 0xF848F103C6D37271ULL;
-inline constexpr uint64_t MODEL_VEHICLE = 0xD21824F5CAB09D98ULL;
-inline constexpr uint64_t MODEL_SEATS = 0x00C5E83C65A878C9ULL;
+// Vehicle model predicates for the current vehicle. MODEL_* labels are local.
 inline constexpr uint64_t IS_THIS_MODEL_A_TRAIN = 0x3E120E8B03F73707ULL;
 inline constexpr uint64_t MODEL_CLASS0 = 0x53852E42645E00E9ULL;
 inline constexpr uint64_t MODEL_CLASS1 = 0x535078529427C5E3ULL;

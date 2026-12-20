@@ -156,19 +156,5 @@ inline int snapshot(Ped driver, Vehicle car, Snapshot& s) {
 inline Snapshot sample(Ped d,Vehicle v) {
     Snapshot cur{}; cur.code=snapshot(d,v,cur); return cur;
 }
-inline void report(const char* phase,const Scene& s,const Snapshot& cur,U now) {
-    if (cur.code) log("PD3 %s t=%u mission=%u read_status=%d actual=%.2f",phase,now,s.mission,cur.code,s.speed);
-    else {
-        const float v=std::bit_cast<float>(cur.speedBits);
-        if (cur.type()==vesselType) {
-            log("PD6 vessel phase=%s style=%08X speed=%.4f p5=%.4f flags=%u deltaWP=%.1f actual=%.2f",
-                phase,cur.style,v,std::bit_cast<float>(cur.boatArg),U(cur.boatFlag),
-                s.left>0 ? dist(cur.boatTarget,s.wp) : -1.f,s.speed);
-        }
-        log("PD3 %s t=%u mission=%u raw=%08X type=%u style=%08X cruiseBits=%08X cruise=%.3f actual=%.2f left=%.0f state=%u request=%u class=%u baseline=%u",
-            phase,now,s.mission,cur.raw,cur.type(),cur.style,cur.speedBits,
-            std::isfinite(v)&&std::abs(v)<10000.f?v:-999.f,s.speed,s.left,cur.state,cur.request,cur.category,cur.manual);
-    }
-}
 } // namespace driveview
 } // namespace pd
