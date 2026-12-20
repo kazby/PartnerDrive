@@ -55,7 +55,7 @@ bool setup() {
     auto remember=[](KeroItem h){
         return h && api->item_set_saved(ctx(),h,1)==KEROSENE_OK;
     };
-    if (!api->add_info(ctx(),page,"状态","故事任务中也可使用。手动路点优先，否则跟随任务导航。中断尝试恢复，到站自动停车。",status,nullptr) ||
+    if (!api->add_info(ctx(),page,"状态","故事任务中也可使用。手动路点优先，否则跟随任务导航。保留原版进场动作，靠近终点后停车。",status,nullptr) ||
         !row("加速出发","使用搭档加速档。行驶中可启动，踩着油门时请在 5 秒内松开。自动停车时也能接管。",start) ||
         !row("普通出发","使用普通档出发。手动标点优先，取消标点可切回任务导航。",normal) ||
         !row("切换普通和加速","行驶中切换。自行车两档都按车速渐进提速。",change) ||
@@ -76,14 +76,14 @@ bool setup() {
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.2.0", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.2.1", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶");
-    snprintf(out->version,sizeof out->version,"1.2.0");
+    snprintf(out->version,sizeof out->version,"1.2.1");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {

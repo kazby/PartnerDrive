@@ -198,6 +198,14 @@ MOCK_API Q* nativeCall() {
     case GET_ENTITY_FORWARD_VECTOR: require(2); if(p!=w.car) std::abort(); return result(w.forward);
     case GET_ENTITY_SPEED: require(2); return result(w.actual);
     case IS_ENTITY_IN_AIR: require(2); if(p!=w.car) std::abort(); return result(int(w.airborne));
+    case SET_DRIVE_TASK_CRUISE_SPEED: {
+        require(3);
+        if(p!=w.driver || w.driver!=w.me || (w.taskKind&2047)!=482 || w.mission ||
+            std::bit_cast<float>(U(a[2]))<=0.f) std::abort();
+        ++w.hints;
+        if (!w.ignoreHint) w.speed=U(a[2]);
+        return result(0);
+    }
     case SET_VEHICLE_FORWARD_SPEED: {
         require(4); const float speed=std::bit_cast<float>(U(a[2]));
         if (p!=w.car || w.me!=w.driver || w.unseated || a[3] || !std::isfinite(speed) ||

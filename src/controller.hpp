@@ -46,8 +46,30 @@ struct Controller {
     U stoppingAt{}, lastBrake{}, stoppedCount{};
     Vector3 brakePos{};
     float slowTarget() const { return isCycle()?3.f:boatTask()?4.f:40.f/3.6f; }
-    float stopAt(float speed) const {
-        return std::clamp((isCycle()?4.f:6.f)+.40f*speed,5.f,22.f);
+    Vector3 previousPosition{};
+    bool previousValid{}, cruiseHint{};
+    U lastPosition{};
+    // Crossing a street near the destination, leaving the GPS polyline and the
+    // partner task changing state are not arrivals. Use the actual destination.
+    bool reached(const Scene& s,bool routed) {
+        const float radius=std::clamp(.5f+.32f*s.speed,1.8f,4.5f);
+        float gap=s.left;
+        if (previousValid && now-lastPosition<=550 && s.left<10.f) {
+            const float x=s.pos.x-previousPosition.x, y=s.pos.y-previousPosition.y;
+            const float span=x*x+y*y;
+            if (span>.01f && span<18.f*18.f) {
+                const float along=std::clamp(((s.wp.x-previousPosition.x)*x+(s.wp.y-previousPosition.y)*y)/span,0.f,1.f);
+                gap=std::min(gap,std::hypot(previousPosition.x+along*x-s.wp.x,previousPosition.y+along*y-s.wp.y));
+            }
+        }
+        previousPosition=s.pos; previousValid=true; lastPosition=now;
+        if (gap>radius) return false;
+        // A different deck of a bridge or the outside of a fenced compound
+        // may be very close on the map and still require a substantial detour.
+        if (routed && navigation::blipFound() && navigation::blipLength()>50) return false;
+        if (s.wp.z!=0 && std::abs(s.wp.z)<600.f && std::isfinite(s.pos.z) &&
+            std::abs(s.pos.z-s.wp.z)>12.f) return false;
+        return true;
     }
     bool autoStopAvailable() const {
         return !classRoute() && !inAirClass() && kind!=Kind::Rail &&
@@ -74,6 +96,7 @@ struct Controller {
     U expectedType() const { return boatTask()?vesselType:taskType; }
     bool owns(const driveview::Snapshot& a) const {
         if (a.code || a.type()!=expectedType()) return false;
+        if (cruiseHint && !boatTask() && a.same(prior) && a.request==U(prior.mode)) return true;
         if (awaitingSpeed && mode==Checking &&
             (boatTask()?a.boatMatches(prior,wp):a.same(prior) && a.request==U(prior.mode))) return true;
         if (boatTask()) return a.boatMatches(issued,wp) ||
@@ -123,7 +146,7 @@ struct Controller {
     void idle() {
         mode=Idle; easing=false; requested=false; driver={}; car={};
         recoveryArmed=confirmed=refreshed=approach=awaitingSpeed=false;
-        stoppingAt=lastBrake=stoppedCount=0; brakePos={};
+        stoppingAt=lastBrake=stoppedCount=0; brakePos={}; previousValid=cruiseHint=false;
         lastShot=lastRecovery=recoveries=stuckSince=budgetAt=lostAt=noTargetAt=channel=routeAt=0;
         bestLength=0; nav={}; ending=nullptr;
     }
@@ -161,7 +184,7 @@ struct Controller {
     }
     void send(bool route) {
         const auto t=desired(fast);
-        awaitingSpeed=!route && mode==Driving; prior=issued;
+        awaitingSpeed=!route && mode==Driving; prior=issued; cruiseHint=false;
         // On a route change the game sends mode 2 at the new pin, then mode 3
         // in the same frame to retain hurry. A pure speed change is one call.
         if (boatTask()) {
@@ -195,8 +218,7 @@ struct Controller {
         const auto fix=nav.locate(s,now,true);
         if (fix!=navigation::Fix::Ready) return tell(navigation::reason(fix));
         channel=nav.cached.slot;
-        if (s.left<(channel || nav.inMission?30.f:100.f))
-            return tell(channel || nav.inMission?"目标不足 30 米":"请选择至少 100 米外的路点");
+        if (s.left<10.f) return tell("目标不足 10 米，请选择更远的终点");
         if (manual()) {
             // Stay under human control until gas-up. Nothing is issued in this state.
             mode=Coasting; coastAt=now; driver=s.driver; car=s.car; wp=s.wp;
@@ -227,6 +249,8 @@ struct Controller {
         player=s.name(); driver=s.driver; car=s.car; wp=s.wp; model=s.model; fast=accelerate;
         closest=s.left; noProgress=0; lastScene=now; bestLength=0; refreshed=confirmed=false;
         noTargetAt=lostAt=0; ending=nullptr;
+        previousPosition=s.pos; previousValid=true; lastPosition=now;
+        approach=autoStopAvailable() && s.left<(isCycle()?22.f:boatTask()?48.f:80.f);
         send(true);
         char message[160]{};
         snprintf(message,sizeof message,"%s主驾 · %s · 乘客 %d · %s",player,kindName(kind),s.passengers,channel?"任务导航":"手动路点");
@@ -239,13 +263,18 @@ struct Controller {
     // A dropped command never grants permission to take over from another script.
     // Manual input is checked on every frame, including the delay and final preflight.
     void lost(const Scene& s) {
-        if (!confirmed || s.mission || s.left<30.f || manual() ||
+        if (confirmed && s.left<5.f && !s.mission && !manual() &&
+            (!navigation::blipFound() || navigation::blipLength()<=50)) return arrive(s);
+        if (!confirmed || s.mission || s.left<5.f || manual() ||
             (api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE)) return stop("驾驶条件已改变");
         const auto cur=driveview::sample(driver,car);
         if (owns(cur)) {
             // The lightweight native predicate may lag behind the confirmed task.
             // Keep watching it without dropping manual takeover or resending.
-            if (mode==Checking && now-verifyAt>=3000) return s.left<65.f?arrive(s):stop("任务状态未同步");
+            if (mode==Checking && now-verifyAt>=3000) {
+                if (s.left<=140.f) { mode=Driving; awaitingSpeed=false; }
+                else return stop("任务状态未同步");
+            }
             due=now+350; return;
         }
         if (!cur.code && !cur.playerControlled()) {
@@ -258,7 +287,7 @@ struct Controller {
         requested=false;
     }
     void recover(Scene& s) {
-        if (manual() || s.mission || s.left<30.f || (api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE))
+        if (manual() || s.mission || s.left<5.f || (api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE))
             return stop("已取消自动恢复");
         if (now<due) return;
         const auto cur=driveview::sample(driver,car);
@@ -275,7 +304,7 @@ struct Controller {
         bool story{};
         if (!storyReady(story) || story!=nav.inMission || !sameDriver(driver,car) ||
             manual() || active482(car) || invoke<U>(id::GET_ACTIVE_VEHICLE_MISSION_TYPE,car) ||
-            nav.locate(s,now,true)!=navigation::Fix::Ready || s.left<30.f)
+            nav.locate(s,now,true)!=navigation::Fix::Ready || s.left<5.f)
             return stop("驾驶条件已改变");
         // A story-flow lookup may span frames. Check the seat, controls and task again.
         const auto last=driveview::sample(driver,car);
@@ -288,7 +317,8 @@ struct Controller {
             lastStep=now;
         }
         ++recoveries; lastRecovery=now; recoveryArmed=false; lostAt=0;
-        if (channel!=nav.cached.slot || dist(wp,s.wp)>8.f) approach=false;
+        if (channel!=nav.cached.slot || dist(wp,s.wp)>8.f) { approach=false; previousValid=false; }
+        if (s.left<45.f && autoStopAvailable()) approach=true;
         channel=nav.cached.slot; wp=s.wp; closest=s.left; noProgress=stuckSince=0; motion={};
         bestLength=0; easing=false;
         send(true); tell("驾驶意外中断，正在恢复");
@@ -389,7 +419,8 @@ struct Controller {
         const bool ramp=isCycle() && !approach && mode==Driving && !requested && !update &&
             now-lastStep>=1400 && issued.speed+.02f<bicycleTarget(fast);
         const bool changing=requested || update;
-        if (now<due && now-lastScene<175 && !changing) return;
+        const U cadence=approach || closest<100.f ? 85u:175u;
+        if (now<due && now-lastScene<cadence && !changing) return;
         Scene s{};
         if (const char* msg=s.read(true)) return stop(msg);
         if (s.me!=driver || s.driver!=driver || s.car!=car || s.model!=model)
@@ -397,29 +428,33 @@ struct Controller {
         const auto delta=std::min(now-lastScene,500u); lastScene=now;
         const auto fix=nav.locate(s,now);
         if (fix!=navigation::Fix::Ready) {
-            // A route can disappear briefly while the map or mission recalculates.
-            // Never issue a new command using a stale destination.
-            const float previous=dist(s.pos,wp);
-            if (previous<stopAt(s.speed) || (fix==navigation::Fix::Missing && previous<45.f))
-                return arrive(s);
             if (!noTargetAt) noTargetAt=now;
-            const U wait=(channel || nav.inMission)?1800u:300u;
+            // A pin or mission route often vanishes at the entrance. Let the
+            // already-issued native finish. Never reissue a stale destination.
+            s.wp=wp; s.left=dist(s.pos,wp);
+            const bool finishing=confirmed && mode!=Recovering && s.left<95.f &&
+                (fix==navigation::Fix::Missing || fix==navigation::Fix::Changing);
+            if (finishing && reached(s,false)) return arrive(s);
+            const U wait=finishing?20000u:(channel || nav.inMission)?1800u:300u;
             if (now-noTargetAt<wait) { due=now+150; return; }
             return stop(fix==navigation::Fix::Missing?"导航已结束":navigation::reason(fix));
         }
         noTargetAt=0;
-        if (s.left<stopAt(s.speed)) return arrive(s);
-        if (s.left<20.f && !autoStopAvailable()) return stop("已到达目标附近");
-        if (mode==Recovering) return recover(s);
         const auto moved=dist(s.wp,wp);
+        const bool sourceChanged=channel!=nav.cached.slot;
+        const bool retarget=sourceChanged || (channel?(moved>8.f && now-routeAt>=1000):moved>3.f);
+        if (retarget) previousValid=false;
+        if (!retarget && reached(s,true)) return arrive(s);
+        if (!retarget && s.left<20.f && !autoStopAvailable()) return stop("已到达目标附近");
+        if (mode==Recovering) return recover(s);
         if (s.left<closest-(boatTask()?8.f:15.f)) { closest=s.left; noProgress=0; refreshed=false; }
         else if (boatTask() || isCycle() || s.speed>3.f) noProgress+=delta;
-        const bool sourceChanged=channel!=nav.cached.slot;
-        if (sourceChanged || (channel?(moved>8.f && now-routeAt>=1000):moved>3.f)) {
+        if (retarget) {
             if (!stillOurs()) return lost(s);
             channel=nav.cached.slot;
             wp=s.wp; closest=s.left; noProgress=0; motion={}; stuckSince=0;
-            bestLength=0; refreshed=false; approach=false;
+            bestLength=0; refreshed=false;
+            approach=autoStopAvailable() && s.left<(isCycle()?22.f:boatTask()?48.f:80.f);
             send(true); return tell(channel?"已跟随任务导航":"已跟随手动路点");
         }
         if (mode==Driving && autoStopAvailable() && !s.mission) {
@@ -427,12 +462,25 @@ struct Controller {
             const bool begin=!approach && s.left<=slowAt && issued.speed>slowTarget()+.05f;
             const bool leave=approach && s.left>(isCycle()?38.f:boatTask()?78.f:270.f);
             if (begin || leave) {
-                if (begin && s.left<65.f && !boatTask() &&
-                    (!active482(car) || state482(car)!=issued.mode)) return arrive(s);
-                if (!stillOurs()) return s.left<55.f?arrive(s):lost(s);
-                approach=begin; easing=true; send(false);
-                if (begin) tell("接近目标，正在减速");
-                return;
+                if (!boatTask() && active482(car) && state482(car)!=issued.mode) {
+                    // The original final turn is in progress. Do not replace it.
+                    approach=begin;
+                } else if (!stillOurs()) {
+                    return lost(s);
+                } else if (boatTask()) {
+                    approach=begin; easing=true; send(false); return;
+                } else {
+                    approach=begin;
+                    // Change cruise speed in-place. Re-issuing 482 here would reset
+                    // the game's final manoeuvre, including an off-street turn.
+                    if (nativeExists(id::SET_DRIVE_TASK_CRUISE_SPEED) && !manual()) {
+                        prior=issued;
+                        issued.speed=desired(fast).speed;
+                        cruiseHint=true;
+                        invoke<void>(id::SET_DRIVE_TASK_CRUISE_SPEED,driver,issued.speed);
+                        if (begin) tell("接近目标，保留原版进场路线");
+                    }
+                }
             }
         }
         if (headingAvailable) motion.update(s,now);
@@ -446,7 +494,6 @@ struct Controller {
             return stop("原版任务未推动载具");
         }
         const U maxWait=boatTask()?(motion.maneuver(now)?90000u:45000u):inAirClass()?20000u:60000u;
-        if (closest<50.f && s.left>closest+30.f) return arrive(s);
         if (noProgress>maxWait) {
             if (path==Path::Road && !refreshed && mode==Driving && !s.mission && stillOurs()) {
                 refreshed=true; noProgress=0; bestLength=0; send(true);
@@ -469,8 +516,8 @@ struct Controller {
         const auto state=boatTask()?0:state482(car);
         if (mode==Checking) {
             const bool matches=boatTask()?a.boatMatches(issued,wp):a.matches(issued);
-            if (!matches || !has || state!=issued.mode) {
-                if (confirmed && s.left<65.f && (approach || s.left<35.f)) return arrive(s);
+            const bool finishing=!boatTask() && s.left<140.f && has && owns(a);
+            if (!finishing && (!matches || !has || state!=issued.mode)) {
                 due=now+500;
                 if (now-verifyAt>=3000) {
                     if (confirmed && !has) return lost(s);
@@ -487,8 +534,14 @@ struct Controller {
             }
             if (!silent) tell(msg);
         } else if (!has || state!=issued.mode) {
-            if (s.left<65.f || (closest<45.f && s.left<85.f)) return arrive(s);
             if (!has) return lost(s);
+            if (s.left<140.f || (closest<85.f && s.left<190.f)) {
+                // An active 482 can change its running state at a gate or turn.
+                // Let it complete the manoeuvre without clearing or restarting.
+                if (requested) { requested=false; tell("原版正在进场，稍后再切档"); }
+                if (dirty) editAt=now+500;
+                checks=0; due=now+400; return;
+            }
             if (++checks<3) { due=now+250; return; }
             // An intact request can temporarily lose its running mode. Reapply
             // only our own command, away from a checkpoint and within the same budget.

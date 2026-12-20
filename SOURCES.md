@@ -22,4 +22,4 @@
 
 ## 到站减速
 
-参考了 [Kerosene 的到站和减速处理](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/src/autodrive.cpp#L396-L450)。PartnerDrive 保留自身的驾驶任务核对和接管判断，使用 ViceHook 的 `SET_VEHICLE_FORWARD_SPEED` 对已交还的车辆短时减速。独立处理了倒车方向、横滑、车辆离地、确认停稳和超时。不会清除角色的全部任务。
+参考了 [Kerosene 的到站和减速处理](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/src/autodrive.cpp#L396-L450)。PartnerDrive 保留自身的驾驶任务核对和接管判断，公路进场时使用 `SET_DRIVE_TASK_CRUISE_SPEED` 请求在原任务内减速，到站后使用 `SET_VEHICLE_FORWARD_SPEED` 对已交还的车辆短时制动。独立处理了倒车方向、横滑、车辆离地、确认停稳和超时。不会清除角色的全部任务。

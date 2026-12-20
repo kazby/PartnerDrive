@@ -47,6 +47,7 @@ inline constexpr uint64_t GET_GPS_BLIP_ROUTE_FOUND = 0x41605FF979625534ULL;
 inline constexpr uint64_t GET_GPS_BLIP_ROUTE_LENGTH = 0x0A37557A444BA3C3ULL;
 inline constexpr uint64_t SET_VEHICLE_FORWARD_SPEED = 0x60ED09180606D50BULL;
 inline constexpr uint64_t IS_ENTITY_IN_AIR = 0xB68DFF497791C813ULL;
+inline constexpr uint64_t SET_DRIVE_TASK_CRUISE_SPEED = 0x82CE26F7A3647B42ULL;
 struct Binding { uint64_t value; const char* name; };
 inline constexpr Binding required[] = {
     {IS_PLAYER_SWITCH_IN_PROGRESS,"IS_PLAYER_SWITCH_IN_PROGRESS"},

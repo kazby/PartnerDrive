@@ -36,7 +36,8 @@ struct World {
     bool unseated{};
     U mission=0;
     float actual=0.f;
-    int slows{};
+    int slows{}, hints{};
+    bool ignoreHint{};
     float lastSlow{};
     bool airborne{}, ignoreSpeed{};
     U state{}, requestMode{};

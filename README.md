@@ -1,8 +1,8 @@
 # PartnerDrive · 搭档驾驶
 
-在 GTA VI 故事模式里，坐在驾驶位就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。**1.2.0 支持任务导航和到站自动停车。手动路点优先，未标点时尝试跟随任务路线。**
+在 GTA VI 故事模式里，坐在驾驶位就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。**1.2.1 保留了原版驶入终点的最后一段转向。手动路点优先，未标点时尝试跟随任务导航。**
 
-**[下载 1.2.0 安装包](https://github.com/kazby/PartnerDrive/raw/main/dist/PartnerDrive-1.2.0.zip)**　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+**[下载 1.2.1 安装包](https://github.com/kazby/PartnerDrive/raw/main/dist/PartnerDrive-1.2.1.zip)**　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
 
 ## 安装
 
@@ -13,7 +13,7 @@
 ## 驾驶
 
 - **故事任务中**，等剧情把车交给你。地图有任务导航时直接启动。可以随时手动标点改道，删除标点后会再找任务导航。若目标只有图标、没有可读的路线，或出现多个无法区分的终点，请自己标点。
-- **自由活动时**，通常要设置至少 100 米外的地图路点。故事任务或已识别的任务路线允许从 30 米外启动。导航目标消失且没有新目标时会结束驾驶。
+- **距离终点至少 10 米**就可以启动。院子或停车场的路点尽量设在可驶入的内部位置。选择入口外的人行道时，游戏可能只开到路边。
 - **行驶中**也可启动，踩着油门时请在 5 秒内松开。关闭菜单后同时按组合键。单按 R1 留给游戏开火。
 
 | 操作 | PlayStation | Xbox | 键盘 |
@@ -27,7 +27,7 @@
 
 ## 到站自动停车
 
-接近目的地时，插件会降低巡航目标。抵达附近、游戏清除近处的路线，或检查点附近的驾驶任务提前结束时，插件会尝试让车逐步停下。确认低速后才显示「已到达并停稳」。驾驶中或减速时都可以随时接管。
+公路上接近终点时，插件在当前任务上请求减速。原版开始转弯、绕行或驶入入口时，会保留原任务。游戏提前清掉导航线时，终点附近最多给原任务 20 秒继续驶入。接近实际标点才开始停车，两次确认低速后显示「已到达并停稳」。刹车、油门或转向仍可随时接管。
 
 停车后不会锁手刹，坡道或水流仍可能让载具移动。它不会寻找停车位，也不能保证压中每个任务触发点。飞行和轨道载具不做强制减速。没有看到停稳提示时请手动制动。
 
@@ -50,18 +50,18 @@ build.cmd test
 python -B tests\verify_catalog.py
 ```
 
-构建默认写入 `build`。模拟测试不运行游戏。安装包中的插件 SHA-256 为 `b3e323b77157234d630843b31f1fb5a63ca58fd00f2bea246d0823661b6903d9`。
+构建默认写入 `build`。模拟测试不运行游戏。安装包中的插件 SHA-256 为 `a7eb5d77ad8d48dada6331e494f1dd6bcdc0d2320a352fc88b0eeadd3d29f245`。
 
 [驾驶控制](src/controller.hpp) · [任务导航](src/navigation.hpp) · [任务分派](src/task_read.hpp) · [参数](src/profile.hpp) · [依赖与署名](SOURCES.md)
 
 ## 历史快照
 
-[1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
+[1.2.0](https://github.com/kazby/PartnerDrive/tree/5f290daf649db70afb57697d53d11c7ac4cb48a2) · [1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
 
 正式版可在对应提交下载 `PartnerDrive.asi`。开发版仅保留源码和模拟测试。请先核对旧版所需的宿主版本。
 
 ## English
 
-PartnerDrive is a story-mode Kerosene add-on that uses the game's partner driving tasks while the player remains in the driver's seat. No additional character is spawned. Copy only `PartnerDrive.asi` into the LARP `mods` directory. Free the built-in Auto Drive bindings first. Press **L** or **RB + D-pad Down**. A manual pin overrides mission GPS. Clear the pin to follow a readable mission route. In free roam, set a waypoint at least 100 m away. A dropped drive can resume after a fresh control check. Explicit takeover cancels retries. The add-on slows down near arrival and checks for a standstill. No parking brake is latched. Brake, accelerate or steer to take over. **X + D-pad Right** switches modes. The menu is in Chinese.
+PartnerDrive is a story-mode Kerosene add-on that uses the game's partner driving tasks while the player remains in the driver's seat. No additional character is spawned. Copy only `PartnerDrive.asi` into the LARP `mods` directory. Free the built-in Auto Drive bindings first. Press **L** or **RB + D-pad Down**. A manual pin overrides mission GPS. Clear the pin to follow a readable mission route. Start at least 10 m from the destination. The original driving task keeps its final turn when the route ends near the gate. A dropped drive can resume after a fresh control check. Explicit takeover cancels retries. The add-on slows down near arrival and checks for a standstill. No parking brake is latched. Brake, accelerate or steer to take over. **X + D-pad Right** switches modes. The menu is in Chinese.
 
 This project is independent of Kerosene and ViceHook. The [dependency notes](SOURCES.md) list their licenses and the modified [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) subset, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

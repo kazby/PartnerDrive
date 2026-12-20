@@ -144,7 +144,7 @@ void verify() {
     CHECK(keys.empty() && !pageCount && !w.n);
     pass("missing hotkey support or truncated host interface refused without side effects");
     solo(); tick(400); CHECK(!w.n && !w.reads); pass("no automatic driving or task reads on idle solo load");
-    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.2.0"));
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.2.1"));
     CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
     CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
     CHECK(w.calls==0 && !logCalls);
@@ -432,7 +432,7 @@ void verify() {
     w.routes[0].valid=true; tick(120); CHECK(w.n==11);
     pass("end of navigation releases once and never restarts on its own");
     mission(); w.routes[0].goal={52,20,8}; hit(1); tick(18);
-    CHECK(w.n==3 && w.speed==bits(40.f/3.6f)); w.at=w.routes[0].goal; tick(22); CHECK(w.taskKind==548);
+    CHECK(w.n==2 && w.speed==bits(40.f/3.6f)); w.at=w.routes[0].goal; tick(22); CHECK(w.taskKind==548);
     pass("short mission stage and arrival");
     for(int i=0;i<10;++i) {
         mission(); auto& r=w.routes[0];
@@ -532,7 +532,9 @@ void verify() {
     startFast(); placeAtDistance(72.f,18.f); tick(20);
     CHECK(w.state==3 && w.style==hurry.flags && w.speed==bits(40.f/3.6f) && !w.slows);
     CHECK(status().find("进站减速")!=std::string::npos);
-    placeAtDistance(8,10); tick(66);
+    CHECK(w.hints==1 && w.n==2);
+    placeAtDistance(8,10); tick(25); CHECK(w.n==2 && !w.slows);
+    placeAtDistance(2,9); tick(66);
     CHECK(w.slows>2 && w.actual==0.f && w.taskKind==548 && note.find("已到达并停稳")!=std::string::npos);
     { auto n=w.n; tick(120); CHECK(w.n==n); }
     pass("approach reduces cruise, rolls to zero, confirms standstill and never restarts");
@@ -540,22 +542,58 @@ void verify() {
     CHECK(!w.slows && w.state==3 && w.speed==bits(80.f));
     pass("new waypoint cancels approach speed without braking");
     startFast(); placeAtDistance(20,7.f); tick(20); w.active=false; tick(70);
+    CHECK(!w.slows && w.n==2 && w.state==3);
+    placeAtDistance(1,6); tick(70);
     CHECK(w.slows && w.actual==0 && w.taskKind==548);
-    pass("automatic waypoint disappearance near the destination stops the vehicle");
+    pass("pin cleared at the gate keeps the original task until the actual destination");
     startFast(); w.active=false; tick(50); CHECK(!w.slows && w.taskKind==548);
     pass("removal far from the destination does not brake");
     mission(); hit(1); tick(25); w.at=w.routes[0].goal; w.at.x-=38.f; w.actual=12.f; tick(22);
     w.requestMode=3; w.state=0; tick(85);
+    CHECK(w.n==2 && !w.slows && w.state==0);
+    w.at.x=w.routes[0].goal.x-9.f; tick(24); CHECK(w.n==2 && !w.slows);
+    w.at.x=w.routes[0].goal.x-1.f; tick(65);
     CHECK(w.taskKind==548 && w.slows && w.actual==0 && note.find("已到达并停稳")!=std::string::npos);
-    pass("a changed running state at a mission checkpoint parks instead of restarting");
+    pass("keep the original final turn at the mission gate, brake only inside");
     startFast(); placeAtDistance(33,12); w.state=0; w.taskKind=548; tick(85);
-    CHECK(w.taskKind==548 && w.slows && w.actual==0);
-    pass("manual-task fallback near destination still completes a requested stop");
+    CHECK((w.taskKind&2047)==482 && !w.slows && w.n==4 && w.state==3);
+    placeAtDistance(1,6); tick(60); CHECK(w.taskKind==548 && w.slows && w.actual==0);
+    pass("unintended release 33 m before destination recovers and continues to the pin");
+    startFast(); w.requestMode=3; w.state=1; placeAtDistance(61,8);
+    tick(140); CHECK(!w.slows && w.n==2 && !w.hints);
+    placeAtDistance(11,6); tick(28); placeAtDistance(63,5); tick(40);
+    CHECK(w.n==2 && w.state==1 && !w.slows);
+    placeAtDistance(1,5); tick(65); CHECK(w.slows && w.taskKind==548);
+    pass("manual destination behind a fence allows moving away and coming back through an entrance");
+    startFast(); w.ignoreHint=true; placeAtDistance(68,15); tick(20);
+    CHECK(w.speed==bits(80.f) && w.n==2 && w.hints==1);
+    placeAtDistance(1,9); tick(60); CHECK(w.slows && w.taskKind==548);
+    pass("optional speed hint ignored still permits stop without a replacement 482");
+    startFast(); w.blip=true; w.length=480; placeAtDistance(1,8); tick(40);
+    CHECK(!w.slows && w.n==2); w.length=3; tick(70); CHECK(w.slows && w.taskKind==548);
+    pass("geometric proximity alone cannot end a longer GPS detour");
+    startFast(); placeAtDistance(1,8); w.at.z+=18.f; tick(38);
+    CHECK(!w.slows && w.n==2); w.at.z=w.wp.z; tick(60); CHECK(w.slows && w.taskKind==548);
+    pass("an overpass is not the arrival floor");
+    solo(); w.taskKind=548; w.wp.x=w.at.x+22; w.wp.y=w.at.y; hit(1); tick(18);
+    CHECK(w.n==2 && w.state==3 && w.speed==bits(40.f/3.6f));
+    pass("a short approach inside 100 m can be started without driving away first");
+    startFast(); placeAtDistance(20,8); tick(20); w.active=false; tick(22);
+    w.wp.x+=1200; w.active=true; tick(30);
+    CHECK(w.n==4 && !w.slows && w.destination.x==w.wp.x && w.state==3);
+    pass("new pin during final grace overrides the old target immediately");
+    mission(); hit(1); tick(22); w.at=w.routes[0].goal; w.at.x-=25; tick(28);
+    w.routes[0].valid=false; tick(68); CHECK(!w.slows && w.n==2);
+    w.brake=.8f; tick(12); CHECK(w.taskKind==548 && !w.slows);
+    pass("mission route disappearance at the gate keeps manual override available");
+    startFast(); placeAtDistance(16,10); tick(15); w.active=false; tick(450);
+    CHECK(!w.slows && w.taskKind==548 && w.n==3);
+    pass("an expired destination is never resent during grace");
     startFast(); w.requestMode=3; w.state=0; tick(50);
     CHECK(w.state==3 && w.n==4 && !w.slows);
     pass("reapply a still-owned request with lost running mode on an open route");
     for(int i=0;i<10;++i) {
-        startFast(); placeAtDistance(5,14); tick(5);
+        startFast(); placeAtDistance(2,14); tick(5);
         CHECK(status().find("到站停车")!=std::string::npos);
         auto slow=w.slows;
         if(i==0) w.brake=.55f;
@@ -573,7 +611,7 @@ void verify() {
     pass("all takeover inputs, new driver, cutscene, airborne and external tasks interrupt braking");
     for(int i=0;i<3;++i) {
         solo(); w.category=i==0?7:i==1?8:9; w.taskKind=i==2?550:549; w.model=i==2?302:301;
-        w.actual=4.f; hit(1); tick(25); placeAtDistance(2,4); tick(65);
+        w.actual=4.f; hit(1); tick(25); placeAtDistance(1,4); tick(65);
         CHECK(w.slows && w.actual==0 && w.taskKind==(i==2?550u:549u));
     }
     pass("same stop policy for motorcycles, bicycles and motor boats");
@@ -582,18 +620,18 @@ void verify() {
         hit(1); tick(20); placeAtDistance(5,50); tick(60); CHECK(!w.slows && w.actual==50.f);
     }
     pass("aircraft and rail vehicles never get a forced forward-speed change");
-    startFast(); placeAtDistance(4,8);
+    startFast(); placeAtDistance(2,8);
     for(int i=0;i<10 && status().find("到站停车")==std::string::npos;++i) tick();
     CHECK(status().find("到站停车")!=std::string::npos && !w.slows);
     w.at.x-=.8f; tick(2); CHECK(w.slows==1 && w.lastSlow<0);
     pass("slowing a reversing vehicle does not send it forward");
-    startFast(); w.ignoreSpeed=true; placeAtDistance(5,14); tick(125);
+    startFast(); w.ignoreSpeed=true; placeAtDistance(2,14); tick(125);
     CHECK(w.actual==14 && note.find("未确认停稳")!=std::string::npos);
     pass("a vehicle that keeps moving is never reported as parked");
     startFast(); w.unavailable=id::SET_VEHICLE_FORWARD_SPEED; placeAtDistance(5,9); tick(28);
     CHECK(!w.slows && w.taskKind==548);
     pass("missing optional stop native leaves manual takeover intact");
-    startFast(); w.preventRelease=true; placeAtDistance(5,12); tick(85);
+    startFast(); w.preventRelease=true; placeAtDistance(2,12); tick(85);
     CHECK(!w.slows && w.state==3); w.preventRelease=false; hit(3); tick(30);
     CHECK(w.taskKind==548); pass("do not brake against a task that refused release");
     startFast(); w.actual=11; w.at.x=w.wp.x-400; w.at.y=w.wp.y; w.wp.x+=200;
