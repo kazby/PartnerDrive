@@ -144,7 +144,7 @@ void verify() {
     CHECK(keys.empty() && !pageCount && !w.n);
     pass("missing hotkey support or truncated host interface refused without side effects");
     solo(); tick(400); CHECK(!w.n && !w.reads); pass("no automatic driving or task reads on idle solo load");
-    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.1.0"));
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.2.0"));
     CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
     CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
     CHECK(w.calls==0 && !logCalls);
@@ -413,9 +413,9 @@ void verify() {
     };
     mission(); hit(1); tick(22);
     CHECK(w.n==2 && w.destination.x==w.routes[0].goal.x && status().find("任务导航")!=std::string::npos);
-    CHECK(w.navReads>=2 && w.navReads<=4 && w.flowCalls==1);
+    CHECK(w.navReads>=1 && w.navReads<=2 && w.flowCalls==1);
     pass("mission GPS without a manual pin, bounded metadata reads");
-    w.routes[0].goal.y+=150; tick(31);
+    w.routes[0].goal.y+=150; tick(35);
     CHECK(w.n==4 && w.destination.y==w.routes[0].goal.y && w.state==3);
     pass("mission stage reroute keeps hurry and the same driver");
     w.active=true; w.wp.x=2500; tick(20);
@@ -425,14 +425,14 @@ void verify() {
     w.active=false; tick(24); CHECK(w.n==8 && w.destination.x==2250);
     pass("manual pin wins immediately, no GPS slot reads until pin cleared, then return to mission");
     w.routes[0].calculating=true; tick(19); CHECK(w.n==8);
-    w.routes[0].calculating=false; w.routes[0].goal.y+=200; tick(30);
+    w.routes[0].calculating=false; w.routes[0].goal.y+=200; tick(35);
     CHECK(w.n==10 && w.destination.y==w.routes[0].goal.y);
     pass("brief mission route recalculation does not cancel or issue stale commands");
     w.routes[0].valid=false; tick(80); CHECK(w.n==11 && w.taskKind==548);
     w.routes[0].valid=true; tick(120); CHECK(w.n==11);
     pass("end of navigation releases once and never restarts on its own");
     mission(); w.routes[0].goal={52,20,8}; hit(1); tick(18);
-    CHECK(w.n==2); w.at=w.routes[0].goal; tick(22); CHECK(w.taskKind==548);
+    CHECK(w.n==3 && w.speed==bits(40.f/3.6f)); w.at=w.routes[0].goal; tick(22); CHECK(w.taskKind==548);
     pass("short mission stage and arrival");
     for(int i=0;i<10;++i) {
         mission(); auto& r=w.routes[0];
@@ -526,6 +526,79 @@ void verify() {
     startFast(); w.view=0; w.taskKind=548; w.state=0; tick(23);
     CHECK(w.n==2); w.view=1; tick(46); CHECK(w.state==3 && w.n==4);
     pass("brief task read failure does not discard an active recovery");
+    auto placeAtDistance=[](float meters,float speed) {
+        w.at={w.wp.x-meters,w.wp.y,w.wp.z}; w.actual=speed;
+    };
+    startFast(); placeAtDistance(72.f,18.f); tick(20);
+    CHECK(w.state==3 && w.style==hurry.flags && w.speed==bits(40.f/3.6f) && !w.slows);
+    CHECK(status().find("进站减速")!=std::string::npos);
+    placeAtDistance(8,10); tick(66);
+    CHECK(w.slows>2 && w.actual==0.f && w.taskKind==548 && note.find("已到达并停稳")!=std::string::npos);
+    { auto n=w.n; tick(120); CHECK(w.n==n); }
+    pass("approach reduces cruise, rolls to zero, confirms standstill and never restarts");
+    startFast(); placeAtDistance(76,16); tick(20); w.wp.x+=1400; tick(30);
+    CHECK(!w.slows && w.state==3 && w.speed==bits(80.f));
+    pass("new waypoint cancels approach speed without braking");
+    startFast(); placeAtDistance(20,7.f); tick(20); w.active=false; tick(70);
+    CHECK(w.slows && w.actual==0 && w.taskKind==548);
+    pass("automatic waypoint disappearance near the destination stops the vehicle");
+    startFast(); w.active=false; tick(50); CHECK(!w.slows && w.taskKind==548);
+    pass("removal far from the destination does not brake");
+    mission(); hit(1); tick(25); w.at=w.routes[0].goal; w.at.x-=38.f; w.actual=12.f; tick(22);
+    w.requestMode=3; w.state=0; tick(85);
+    CHECK(w.taskKind==548 && w.slows && w.actual==0 && note.find("已到达并停稳")!=std::string::npos);
+    pass("a changed running state at a mission checkpoint parks instead of restarting");
+    startFast(); placeAtDistance(33,12); w.state=0; w.taskKind=548; tick(85);
+    CHECK(w.taskKind==548 && w.slows && w.actual==0);
+    pass("manual-task fallback near destination still completes a requested stop");
+    startFast(); w.requestMode=3; w.state=0; tick(50);
+    CHECK(w.state==3 && w.n==4 && !w.slows);
+    pass("reapply a still-owned request with lost running mode on an open route");
+    for(int i=0;i<10;++i) {
+        startFast(); placeAtDistance(5,14); tick(5);
+        CHECK(status().find("到站停车")!=std::string::npos);
+        auto slow=w.slows;
+        if(i==0) w.brake=.55f;
+        if(i==1) trigger=.8f;
+        if(i==2) w.stickX=.8f;
+        if(i==3) hit(1);
+        if(i==4) action("结束驾驶");
+        if(i==5) w.driver=l;
+        if(i==6) w.faded=true;
+        if(i==7) w.taskKind=462;
+        if(i==8) w.mission=12;
+        if(i==9) w.airborne=true;
+        tick(80); CHECK(w.slows==slow);
+    }
+    pass("all takeover inputs, new driver, cutscene, airborne and external tasks interrupt braking");
+    for(int i=0;i<3;++i) {
+        solo(); w.category=i==0?7:i==1?8:9; w.taskKind=i==2?550:549; w.model=i==2?302:301;
+        w.actual=4.f; hit(1); tick(25); placeAtDistance(2,4); tick(65);
+        CHECK(w.slows && w.actual==0 && w.taskKind==(i==2?550u:549u));
+    }
+    pass("same stop policy for motorcycles, bicycles and motor boats");
+    for(int i: {1,5,12}) {
+        solo(); w.category=i; w.taskKind=i==1?551:i==5?552:553;
+        hit(1); tick(20); placeAtDistance(5,50); tick(60); CHECK(!w.slows && w.actual==50.f);
+    }
+    pass("aircraft and rail vehicles never get a forced forward-speed change");
+    startFast(); placeAtDistance(4,8);
+    for(int i=0;i<10 && status().find("到站停车")==std::string::npos;++i) tick();
+    CHECK(status().find("到站停车")!=std::string::npos && !w.slows);
+    w.at.x-=.8f; tick(2); CHECK(w.slows==1 && w.lastSlow<0);
+    pass("slowing a reversing vehicle does not send it forward");
+    startFast(); w.ignoreSpeed=true; placeAtDistance(5,14); tick(125);
+    CHECK(w.actual==14 && note.find("未确认停稳")!=std::string::npos);
+    pass("a vehicle that keeps moving is never reported as parked");
+    startFast(); w.unavailable=id::SET_VEHICLE_FORWARD_SPEED; placeAtDistance(5,9); tick(28);
+    CHECK(!w.slows && w.taskKind==548);
+    pass("missing optional stop native leaves manual takeover intact");
+    startFast(); w.preventRelease=true; placeAtDistance(5,12); tick(85);
+    CHECK(!w.slows && w.state==3); w.preventRelease=false; hit(3); tick(30);
+    CHECK(w.taskKind==548); pass("do not brake against a task that refused release");
+    startFast(); w.actual=11; w.at.x=w.wp.x-400; w.at.y=w.wp.y; w.wp.x+=200;
+    tick(70); CHECK(w.state==3 && !w.slows);
+    pass("ordinary route changes stay in the original driving mode");
     startFast(); w.actual=8; tick(160); CHECK(w.reads>0); auto reads=w.reads; tick(400); CHECK(w.reads==reads);
     pass("no internal polling during stable driving");
 }

@@ -99,7 +99,7 @@ inline Fix objective(Goal& goal,bool story) {
 struct Navigator {
     bool inMission{}, haveCache{};
     Goal cached{};
-    U lastRead{};
+    U lastRead{}, interval{450};
     Fix result{Fix::Missing};
     Fix locate(Scene& s, U now, bool fresh=false) {
         // Always ask for the player's pin first, including during cache grace.
@@ -107,9 +107,13 @@ struct Navigator {
             haveCache=false;
             cached={invoke<Vector3>(id::_GET_WAYPOINT_COORDS),0};
             result=valid(cached.position)?Fix::Ready:Fix::Invalid;
-        } else if (fresh || !haveCache || now-lastRead>=500) {
+        } else if (fresh || !haveCache || now-lastRead>=interval) {
             cached={}; lastRead=now; haveCache=true;
             result=objective(cached,inMission);
+            // A pin still wins on every scene check. Poll stable, distant
+            // objectives less often, and refresh quickly near the destination.
+            const float left=dist(s.pos,cached.position);
+            interval=result!=Fix::Ready?300u:left>200.f?1200u:500u;
         }
         if (result==Fix::Ready) {
             s.wp=cached.position;

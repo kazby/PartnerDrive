@@ -130,7 +130,8 @@ MOCK_API BOOL memRead(const void* address,void* out,size_t size) {
     case task+0x260: return scalar(uint8_t(4));
     case task+0x210: return scalar(w.destination);
     case task+0x140: return scalar(w.style);
-    case task+0x250: case task+0x254: return scalar(w.state);
+    case task+0x250: return scalar(w.state);
+    case task+0x254: return scalar(w.requestMode?w.requestMode:w.state);
     case task+0x1d4: return scalar(w.speed);
     default: ++w.unexpected; return 0;
     }
@@ -196,6 +197,16 @@ MOCK_API Q* nativeCall() {
     case GET_ENTITY_COORDS: require(3); return result(w.at);
     case GET_ENTITY_FORWARD_VECTOR: require(2); if(p!=w.car) std::abort(); return result(w.forward);
     case GET_ENTITY_SPEED: require(2); return result(w.actual);
+    case IS_ENTITY_IN_AIR: require(2); if(p!=w.car) std::abort(); return result(int(w.airborne));
+    case SET_VEHICLE_FORWARD_SPEED: {
+        require(4); const float speed=std::bit_cast<float>(U(a[2]));
+        if (p!=w.car || w.me!=w.driver || w.unseated || a[3] || !std::isfinite(speed) ||
+            w.airborne || w.mission || w.switching || w.faded || std::abs(speed)>w.actual ||
+            ((w.taskKind&2047)!=548 && (w.taskKind&2047)!=549 && (w.taskKind&2047)!=550 && w.taskKind)) std::abort();
+        ++w.slows; w.lastSlow=speed;
+        if (!w.ignoreSpeed) w.actual=std::abs(speed);
+        break;
+    }
     case IS_WAYPOINT_ACTIVE: require(0); return result(int(w.active));
     case _GET_WAYPOINT_COORDS: require(0); return result(w.wp);
     case GET_ACTIVE_VEHICLE_MISSION_TYPE: require(2); return result(w.mission);

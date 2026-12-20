@@ -19,3 +19,7 @@
 
 - [ViceHook 0.27.0 的事件实现](https://github.com/ACDevkit/vicehook/blob/kerosene-vicehook-0.27.0/src/events.cpp)和 [VhFlow 声明](vendor/sdk/vicehook/inc/main.h)解释了任务期间故事流程暂停推进、玩家仍能驾驶的情形。1.1.0 在玩家请求出发和准备恢复时确认流程状态。
 - [moooohung/pqpnavi 的 GPS 布局记录](https://github.com/moooohung/pqpnavi/blob/main/gtaVI/docs/gta6-evidence.md)第 1、7.1 和 7.2 节提供了当前游戏构建的 GPS 槽位和距离字段说明。另参考了 [Kerosene #181](https://github.com/ACDevkit/Kerosene/pull/181) 中对手动路点的研究。本项目单独实现了任务导航候选的读取与筛选，只检查目标和状态，不复制整条路线。
+
+## 到站减速
+
+参考了 [Kerosene 的到站和减速处理](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/src/autodrive.cpp#L396-L450)。PartnerDrive 保留自身的驾驶任务核对和接管判断，使用 ViceHook 的 `SET_VEHICLE_FORWARD_SPEED` 对已交还的车辆短时减速。独立处理了倒车方向、横滑、车辆离地、确认停稳和超时。不会清除角色的全部任务。

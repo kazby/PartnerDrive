@@ -2,7 +2,7 @@
 #include "navigation.hpp"
 
 namespace pd {
-enum Mode { Idle, Coasting, Checking, Driving, Recovering, Releasing };
+enum Mode { Idle, Coasting, Checking, Driving, Recovering, Parking, Releasing };
 // Heading and displacement are read through the public SDK only. The sign of
 // travel is estimated over a short window; no forces or input events are sent.
 struct BoatMotion {
@@ -42,7 +42,18 @@ struct Controller {
     U coastAt{};
     bool pendingFast{};
     U lastShot{}, lastRecovery{}, recoveries{}, stuckSince{};
-    bool recoveryArmed{}, confirmed{}, refreshed{};
+    bool recoveryArmed{}, confirmed{}, refreshed{}, approach{};
+    U stoppingAt{}, lastBrake{}, stoppedCount{};
+    Vector3 brakePos{};
+    float slowTarget() const { return isCycle()?3.f:boatTask()?4.f:40.f/3.6f; }
+    float stopAt(float speed) const {
+        return std::clamp((isCycle()?4.f:6.f)+.40f*speed,5.f,22.f);
+    }
+    bool autoStopAvailable() const {
+        return !classRoute() && !inAirClass() && kind!=Kind::Rail &&
+            nativeExists(id::SET_VEHICLE_FORWARD_SPEED) && nativeExists(id::GET_ENTITY_FORWARD_VECTOR) &&
+            nativeExists(id::IS_ENTITY_IN_AIR);
+    }
     navigation::Navigator nav{};
     U channel{}, noTargetAt{}, routeAt{}, lostAt{}, budgetAt{};
     int bestLength{};
@@ -63,6 +74,8 @@ struct Controller {
     U expectedType() const { return boatTask()?vesselType:taskType; }
     bool owns(const driveview::Snapshot& a) const {
         if (a.code || a.type()!=expectedType()) return false;
+        if (awaitingSpeed && mode==Checking &&
+            (boatTask()?a.boatMatches(prior,wp):a.same(prior) && a.request==U(prior.mode))) return true;
         if (boatTask()) return a.boatMatches(issued,wp) ||
             (mode==Checking && a.boatMatches(desired(false),wp));
         // Never clear another script's 482 merely because the type matches.
@@ -77,7 +90,8 @@ struct Controller {
     float closest{};
     bool custom{}, dirty{}, overridden{};
     int kmh[2]{126,288};
-    Setting issued{};
+    Setting issued{}, prior{};
+    bool awaitingSpeed{};
     U editAt{};
     void edit() { dirty=true; editAt=now+350; }
     float bicycleTarget(bool accelerated) const {
@@ -96,6 +110,7 @@ struct Controller {
             // confirmed running branch for riding and vary only cruise speed.
             if (!accelerated) { t.flags=hurry.flags; t.mode=3; }
         }
+        if (approach) t.speed=std::min(t.speed,slowTarget());
         return t;
     }
     const char* player="";
@@ -107,7 +122,8 @@ struct Controller {
     }
     void idle() {
         mode=Idle; easing=false; requested=false; driver={}; car={};
-        recoveryArmed=confirmed=refreshed=false;
+        recoveryArmed=confirmed=refreshed=approach=awaitingSpeed=false;
+        stoppingAt=lastBrake=stoppedCount=0; brakePos={};
         lastShot=lastRecovery=recoveries=stuckSince=budgetAt=lostAt=noTargetAt=channel=routeAt=0;
         bestLength=0; nav={}; ending=nullptr;
     }
@@ -145,6 +161,7 @@ struct Controller {
     }
     void send(bool route) {
         const auto t=desired(fast);
+        awaitingSpeed=!route && mode==Driving; prior=issued;
         // On a route change the game sends mode 2 at the new pin, then mode 3
         // in the same frame to retain hurry. A pure speed change is one call.
         if (boatTask()) {
@@ -166,7 +183,7 @@ struct Controller {
         if (mode!=Idle) return stop("再次按下启动键");
         Scene s{};
         if (auto reason=s.read()) return tell(reason);
-        path=Path::Road;
+        path=Path::Road; approach=false;
         kind=classify(s.model,s.driver);
         if (!s.atWheel()) return tell("请让当前操控角色坐在驾驶位");
         if (!s.model) return tell("无法识别当前载具引用");
@@ -228,7 +245,7 @@ struct Controller {
         if (owns(cur)) {
             // The lightweight native predicate may lag behind the confirmed task.
             // Keep watching it without dropping manual takeover or resending.
-            if (mode==Checking && now-verifyAt>=3000) return stop("任务状态未同步");
+            if (mode==Checking && now-verifyAt>=3000) return s.left<65.f?arrive(s):stop("任务状态未同步");
             due=now+350; return;
         }
         if (!cur.code && !cur.playerControlled()) {
@@ -271,9 +288,68 @@ struct Controller {
             lastStep=now;
         }
         ++recoveries; lastRecovery=now; recoveryArmed=false; lostAt=0;
+        if (channel!=nav.cached.slot || dist(wp,s.wp)>8.f) approach=false;
         channel=nav.cached.slot; wp=s.wp; closest=s.left; noProgress=stuckSince=0; motion={};
         bestLength=0; easing=false;
         send(true); tell("驾驶意外中断，正在恢复");
+    }
+    // Arrival and explicit takeover are separate. Clear only the task we own.
+    // No persistent handbrake, no ped task reset and no stop command on manual input.
+    void arrive(const Scene& s) {
+        if (!confirmed || !autoStopAvailable() || !s.atWheel() || s.car!=car || s.me!=driver ||
+            manual() || transitioning() || invoke<BOOL>(id::IS_ENTITY_IN_AIR,car))
+            return stop("已到目标附近");
+        const auto a=driveview::sample(driver,car);
+        const bool ours=owns(a);
+        if (!ours && !(a.playerControlled() || (a.code==10 && a.manual))) return stop("目标附近车辆任务改变");
+        if (!sameDriver(driver,car) || manual()) return stop("手动接管");
+        releases=0;
+        if (ours) { invoke<void>(id::CLEAR_VEHICLE,car); ++releases; }
+        else if (s.mission) { idle(); return tell("剧情已接管，停止干预"); }
+        mode=Parking; requested=recoveryArmed=false; stoppedCount=0;
+        stoppingAt=lastBrake=now; brakePos=s.pos; due=now+100;
+        tell("到达目标附近，正在停车");
+    }
+    void park() {
+        if (now<due) return;
+        Scene s{};
+        if (s.read(true) || !s.atWheel() || s.me!=driver || s.car!=car || s.model!=model)
+            return stop("驾驶状态变化，停止停车");
+        if (now-stoppingAt>4500) return stop("未确认停稳");
+        if (invoke<BOOL>(id::IS_ENTITY_IN_AIR,car)) return stop("载具已离地");
+        const auto cur=driveview::sample(driver,car);
+        if (owns(cur)) {
+            if (now-stoppingAt>1400) return stop("车辆任务仍在运行");
+            if (releases<2 && now-stoppingAt>=450 && sameDriver(driver,car)) {
+                invoke<void>(id::CLEAR_VEHICLE,car); ++releases;
+            }
+            due=now+150; return;
+        }
+        if (s.mission || (!cur.playerControlled() && !(cur.code==10 && cur.manual))) {
+            if (cur.code && cur.code!=10 && now-stoppingAt<700) { due=now+150; return; }
+            idle(); return tell("未确认驾驶权，已停止自动停车");
+        }
+        if (!sameDriver(driver,car) || manual() || transitioning()) return stop("手动接管");
+        const U elapsed=std::clamp(now-lastBrake,50u,250u);
+        due=now+100; lastBrake=now;
+        if (s.speed<.18f) {
+            if (++stoppedCount>=2) { idle(); return tell("已到达并停稳，驾驶权已交还"); }
+            if (s.speed<.01f) return;
+        } else stoppedCount=0;
+        // Match the release's rolling-stop tempo, compensating for frame time.
+        // Use displacement to preserve reverse travel instead of accelerating forward.
+        const auto nose=invoke<Vector3>(id::GET_ENTITY_FORWARD_VECTOR,car);
+        const float along=(s.pos.x-brakePos.x)*nose.x+(s.pos.y-brakePos.y)*nose.y;
+        const float moved=dist(s.pos,brakePos);
+        brakePos=s.pos;
+        if (!std::isfinite(along) || !std::isfinite(s.speed) || s.speed<0 ||
+            std::abs(nose.z)>.65f || std::hypot(nose.x,nose.y)<.5f)
+            return stop("车身姿态不适合停车");
+        if (s.speed>=1.f && moved>.15f && std::abs(along)<.4f*moved)
+            return stop("车辆横滑，请接管");
+        const float lower=s.speed<1.f?0.f:s.speed*std::pow(.75f,float(elapsed)*.01f);
+        if (manual()) return stop("手动接管");
+        invoke<void>(id::SET_VEHICLE_FORWARD_SPEED,car,along<-.02f?-lower:lower,FALSE);
     }
     void tick(double dt) {
         if (!std::isfinite(dt) || dt<0) dt=0;
@@ -292,6 +368,7 @@ struct Controller {
         if (mode==Releasing) { if (now>=due) confirmRelease(); return; }
         if (manual()) return stop("手动接管");
         if (api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE) return stop("已停用扩展效果");
+        if (mode==Parking) return park();
         if (isCycle()) {
             if (!sameDriver(driver,car)) return stop("离开骑行位");
             const auto f=invoke<Vector3>(id::GET_ENTITY_FORWARD_VECTOR,car);
@@ -309,7 +386,7 @@ struct Controller {
             lastShot=now; recoveryArmed=true;
         }
         const bool update=mode==Driving && dirty && now>=editAt;
-        const bool ramp=isCycle() && mode==Driving && !requested && !update &&
+        const bool ramp=isCycle() && !approach && mode==Driving && !requested && !update &&
             now-lastStep>=1400 && issued.speed+.02f<bicycleTarget(fast);
         const bool changing=requested || update;
         if (now<due && now-lastScene<175 && !changing) return;
@@ -322,13 +399,17 @@ struct Controller {
         if (fix!=navigation::Fix::Ready) {
             // A route can disappear briefly while the map or mission recalculates.
             // Never issue a new command using a stale destination.
+            const float previous=dist(s.pos,wp);
+            if (previous<stopAt(s.speed) || (fix==navigation::Fix::Missing && previous<45.f))
+                return arrive(s);
             if (!noTargetAt) noTargetAt=now;
             const U wait=(channel || nav.inMission)?1800u:300u;
             if (now-noTargetAt<wait) { due=now+150; return; }
             return stop(fix==navigation::Fix::Missing?"导航已结束":navigation::reason(fix));
         }
         noTargetAt=0;
-        if (s.left<20.f) return stop("已到达目标附近");
+        if (s.left<stopAt(s.speed)) return arrive(s);
+        if (s.left<20.f && !autoStopAvailable()) return stop("已到达目标附近");
         if (mode==Recovering) return recover(s);
         const auto moved=dist(s.wp,wp);
         if (s.left<closest-(boatTask()?8.f:15.f)) { closest=s.left; noProgress=0; refreshed=false; }
@@ -338,8 +419,21 @@ struct Controller {
             if (!stillOurs()) return lost(s);
             channel=nav.cached.slot;
             wp=s.wp; closest=s.left; noProgress=0; motion={}; stuckSince=0;
-            bestLength=0; refreshed=false;
+            bestLength=0; refreshed=false; approach=false;
             send(true); return tell(channel?"已跟随任务导航":"已跟随手动路点");
+        }
+        if (mode==Driving && autoStopAvailable() && !s.mission) {
+            const float slowAt=isCycle()?22.f:boatTask()?48.f:std::clamp(22.f+s.speed*s.speed/9.f,80.f,240.f);
+            const bool begin=!approach && s.left<=slowAt && issued.speed>slowTarget()+.05f;
+            const bool leave=approach && s.left>(isCycle()?38.f:boatTask()?78.f:270.f);
+            if (begin || leave) {
+                if (begin && s.left<65.f && !boatTask() &&
+                    (!active482(car) || state482(car)!=issued.mode)) return arrive(s);
+                if (!stillOurs()) return s.left<55.f?arrive(s):lost(s);
+                approach=begin; easing=true; send(false);
+                if (begin) tell("接近目标，正在减速");
+                return;
+            }
         }
         if (headingAvailable) motion.update(s,now);
         if (s.speed>=0.8f || (boatTask() && motion.maneuver(now))) stuckSince=0;
@@ -352,7 +446,7 @@ struct Controller {
             return stop("原版任务未推动载具");
         }
         const U maxWait=boatTask()?(motion.maneuver(now)?90000u:45000u):inAirClass()?20000u:60000u;
-        if (closest<50.f && s.left>closest+30.f) return stop("已驶过目标");
+        if (closest<50.f && s.left>closest+30.f) return arrive(s);
         if (noProgress>maxWait) {
             if (path==Path::Road && !refreshed && mode==Driving && !s.mission && stillOurs()) {
                 refreshed=true; noProgress=0; bestLength=0; send(true);
@@ -376,6 +470,7 @@ struct Controller {
         if (mode==Checking) {
             const bool matches=boatTask()?a.boatMatches(issued,wp):a.matches(issued);
             if (!matches || !has || state!=issued.mode) {
+                if (confirmed && s.left<65.f && (approach || s.left<35.f)) return arrive(s);
                 due=now+500;
                 if (now-verifyAt>=3000) {
                     if (confirmed && !has) return lost(s);
@@ -383,7 +478,7 @@ struct Controller {
                 }
                 return;
             }
-            mode=Driving; confirmed=true;
+            mode=Driving; confirmed=true; awaitingSpeed=false;
             const bool silent=easing; easing=false;
             char msg[160]{};
             snprintf(msg,sizeof msg,"%s档 · %s目标 %.1f km/h",fast?"加速":"普通",overridden?"自定义":"",issued.speed*3.6f);
@@ -392,8 +487,18 @@ struct Controller {
             }
             if (!silent) tell(msg);
         } else if (!has || state!=issued.mode) {
+            if (s.left<65.f || (closest<45.f && s.left<85.f)) return arrive(s);
             if (!has) return lost(s);
             if (++checks<3) { due=now+250; return; }
+            // An intact request can temporarily lose its running mode. Reapply
+            // only our own command, away from a checkpoint and within the same budget.
+            if (!s.mission && confirmed && !manual() && stillOurs()) {
+                if (now-budgetAt>=30000 || !budgetAt) { budgetAt=now; recoveries=0; }
+                if (recoveries<3 && (!lastRecovery || now-lastRecovery>=2500)) {
+                    ++recoveries; lastRecovery=now; send(true);
+                    return tell("搭档驾驶状态中断，正在重新接入");
+                }
+            }
             return stop("原车辆任务改变");
         } else if (ramp && !changing) {
             lastStep=now;
