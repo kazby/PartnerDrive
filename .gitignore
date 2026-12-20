@@ -1,0 +1,25 @@
+# Keep working files, host diagnostics and personal settings out of the archive.
+.vs/
+.vscode/
+build/
+work/
+out/
+__pycache__/
+*.pyc
+*.log
+*.pdb
+*.obj
+*.exp
+*.lib
+*.ilk
+*.exe
+*.dll
+*.kpd
+.env
+.env.*
+*.user
+settings.ini
+values.ini
+restore_point.ini
+state.ini
+ViceHook.ini
