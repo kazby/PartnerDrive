@@ -1,8 +1,8 @@
 # PartnerDrive · 搭档驾驶
 
-在 GTA VI 故事模式里，自己坐上主驾，给地图设一个路点，就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。
+在 GTA VI 故事模式里，坐在驾驶位就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。**1.1.0 支持故事任务中的可驾驶路段，手动路点优先，未标点时尝试跟随任务导航。**
 
-**[下载 1.0.1 安装包](https://github.com/kazby/PartnerDrive/raw/main/dist/PartnerDrive-1.0.1.zip)**　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+**[下载 1.1.0 安装包](https://github.com/kazby/PartnerDrive/raw/main/dist/PartnerDrive-1.1.0.zip)**　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
 
 ## 安装
 
@@ -12,7 +12,9 @@
 
 ## 驾驶
 
-选择至少 100 米外的地图路点，关闭菜单后启动。行驶中也能开启，踩着油门时请在 5 秒内松开。组合键请同时按。单按 R1 留给游戏开火。
+- **故事任务中**，等剧情把车交给你。地图有任务导航时直接启动。可以随时手动标点改道，删除标点后会再找任务导航。若目标只有图标、没有可读的路线，或出现多个无法区分的终点，请自己标点。
+- **自由活动时**，通常要设置至少 100 米外的地图路点。故事任务或已识别的任务路线允许从 30 米外启动。导航目标消失且没有新目标时会结束驾驶。
+- **行驶中**也可启动，踩着油门时请在 5 秒内松开。关闭菜单后同时按组合键。单按 R1 留给游戏开火。
 
 | 操作 | PlayStation | Xbox | 键盘 |
 |---|---|---|---|
@@ -23,9 +25,15 @@
 
 普通出发可从菜单选择或单独绑定按键。移动路点会重新规划路线。自定义巡航时速支持分档设置，实际车速由游戏决定。解除驾驶后车辆仍有惯性，请自行制动。
 
+## 意外中断
+
+已确认的驾驶任务意外丢失后，插件会核对当前角色、主驾驶位、载具、目标和操控输入。只有游戏已回到该车的手动驾驶任务，才会按原档位重试。30 秒内最多恢复 3 次。手动接管、主动结束、换人换车、目标消失、到达或剧情接手都会阻止自动重启。请以实际控制权和屏幕提示为准。
+
+## 适用范围
+
 道路采用原版搭档的两档任务。船只使用单独的原版水上任务，反向改道可能倒船或打转。自行车使用限速渐进起步，仍有摔车风险。开发期间实测了 Lowline、Avarus、Torlan 和 BMX。327 个车型的分类不能代表逐辆试驾，飞行和轨道载具尚未验证。下载源码后可直接打开 `载具任务查询.html` 离线筛选。
 
-插件会通过 ViceHook 下达游戏任务并只读核对任务状态。使用了与游戏版本相关的内部布局，启动时可能短暂停顿，版本不符存在闪退风险。请在故事模式自由活动时使用，退出驾驶后再重载插件。
+插件会通过 ViceHook 下达游戏任务并只读核对任务状态。使用了与游戏版本相关的内部布局，启动时可能短暂停顿，版本不符存在闪退风险。只在故事模式中使用。不要在强制演出或脚本接管期间启动。退出驾驶后再重载插件。
 
 ## 构建与核验
 
@@ -36,12 +44,12 @@ build.cmd test
 python -B tests\verify_catalog.py
 ```
 
-构建默认写入 `build`。模拟测试不运行游戏。安装包中的插件 SHA-256 为 `cdd06286e4c7a3659b39ea140b313a212eefa11064d2f957b593563447f385a4`。
+构建默认写入 `build`。模拟测试不运行游戏。安装包中的插件 SHA-256 为 `b02c9a7b158746fe4376c57c06e8f27d31563c56d4999734a4d67b9cfa592b34`。
 
-[驾驶控制](src/controller.hpp) · [任务分派](src/task_read.hpp) · [参数](src/profile.hpp) · [依赖与署名](SOURCES.md)
+[驾驶控制](src/controller.hpp) · [任务导航](src/navigation.hpp) · [任务分派](src/task_read.hpp) · [参数](src/profile.hpp) · [依赖与署名](SOURCES.md)
 
 ## English
 
-PartnerDrive is a story-mode Kerosene add-on that uses the game's partner driving tasks while the player remains in the driver's seat. No additional character is spawned. Copy only `PartnerDrive.asi` into the LARP `mods` directory. Free the built-in Auto Drive bindings first. Set a waypoint over 100 m away and press **L** or **RB + D-pad Down**. Brake, accelerate or steer to take over. **X + D-pad Right** switches modes. The menu is in Chinese.
+PartnerDrive is a story-mode Kerosene add-on that uses the game's partner driving tasks while the player remains in the driver's seat. No additional character is spawned. Copy only `PartnerDrive.asi` into the LARP `mods` directory. Free the built-in Auto Drive bindings first. Press **L** or **RB + D-pad Down**. A manual pin overrides mission GPS. Clear the pin to follow a readable mission route. In free roam, set a waypoint at least 100 m away. A dropped drive can resume after a fresh control check. Explicit takeover cancels retries. Brake, accelerate or steer to take over. **X + D-pad Right** switches modes. The menu is in Chinese.
 
 This project is independent of Kerosene and ViceHook. The [dependency notes](SOURCES.md) list their licenses and the modified [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) subset, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

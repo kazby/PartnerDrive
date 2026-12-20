@@ -20,11 +20,12 @@ void KEROSENE_CALL status(void*,char* out,U size) {
     if (c.mode==Idle) snprintf(out,size,"%s",c.custom?"待命 · 自定义":"待命 · 原版");
     else if (c.mode==Coasting) snprintf(out,size,"松油门交接");
     else if (c.mode==Releasing) snprintf(out,size,"正在交还驾驶权");
+    else if (c.mode==Recovering) snprintf(out,size,"核对中断 · 随时接管");
     else if (c.mode==Checking) snprintf(out,size,"正在接入驾驶");
     else {
         const char* profile=c.isCycle()?"骑行适配":c.boatTask() && c.motion.reversing?"倒船中 · ":
             c.overridden?"自定":c.classRoute()?"适配":"原版";
-        snprintf(out,size,"%s · %s · %s%s %.1f km/h",c.player,kindName(c.kind),profile,
+        snprintf(out,size,"%s · %s · %s · %s%s %.1f km/h",c.player,kindName(c.kind),c.channel?"任务导航":"手动路点",profile,
                  c.fast?"加速":"普通",c.issued.speed*3.6f);
     }
 }
@@ -53,9 +54,9 @@ bool setup() {
     auto remember=[](KeroItem h){
         return h && api->item_set_saved(ctx(),h,1)==KEROSENE_OK;
     };
-    if (!api->add_info(ctx(),page,"状态","故事模式自由活动。坐主驾，设置至少 100 米外的路点。飞行与轨道未实测。",status,nullptr) ||
+    if (!api->add_info(ctx(),page,"状态","故事任务中也可使用。主驾手动路点优先，否则跟随任务导航。意外中断会尝试恢复。",status,nullptr) ||
         !row("加速出发","使用搭档加速档。行驶中可启动，踩着油门时请在 5 秒内松开。再按一次即可接管。",start) ||
-        !row("普通出发","使用普通档出发。两档都跟随地图路点。",normal) ||
+        !row("普通出发","使用普通档出发。手动标点优先，取消标点可切回任务导航。",normal) ||
         !row("切换普通和加速","行驶中切换。自行车两档都按车速渐进提速。",change) ||
         !row("结束驾驶","交还驾驶权。也可踩刹车、给油或转向接管。车辆仍有惯性，请自行制动。",stop) ||
         !api->add_link(ctx(),page,"自定义按键","选一项后按键盘键或同时按两个手柄键。单按 R1 仍可开火。请避开油门、刹车和转向。",shortcuts) ||
@@ -74,14 +75,14 @@ bool setup() {
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.0.1", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.1.0", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶");
-    snprintf(out->version,sizeof out->version,"1.0.1");
+    snprintf(out->version,sizeof out->version,"1.1.0");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {

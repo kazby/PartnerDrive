@@ -74,16 +74,23 @@ inline bool manual(bool ignoreGas=false) {
     return (!(api->get_state(ctx()) & KEROSENE_STATE_MENU_OPEN) && (std::abs(pad.left_x)>0.55f || std::abs(pad.left_y)>0.55f)) ||
            pad.left_trigger>0.21f || (!ignoreGas && pad.right_trigger>0.21f);
 }
-inline bool freeRoam() {
+inline bool transitioning() {
+    return invoke<BOOL>(id::IS_PLAYER_SWITCH_IN_PROGRESS) || invoke<BOOL>(id::IS_SCREEN_FADED_OUT);
+}
+inline bool storyReady(bool& inMission) {
+    // The story runner stops ticking for a playable mission. Busy means a flow jump.
     VhFlow f{};
-    return getFlowState(&f) && f.running && f.ticking && !f.busy;
+    if (!getFlowState(&f) || !f.running || f.busy || transitioning()) return false;
+    inMission=!f.ticking;
+    return true;
 }
 inline float dist(Vector3 a, Vector3 b) { return std::hypot(a.x-b.x,a.y-b.y); }
 struct Scene {
     Ped me{},driver{};
     Vehicle car{};
     Q model{};
-    U mission{};
+    U mission{}; // Vehicle AI mission, separate from the story runner.
+    bool wanted{};
     int passengers{};
     Vector3 wp{},pos{};
     float left{},speed{};
@@ -106,13 +113,11 @@ struct Scene {
         mission = invoke<U>(id::GET_ACTIVE_VEHICLE_MISSION_TYPE,car);
         const auto index = invoke<int>(id::GET_PLAYER_INDEX);
         // This build's F674... handler resolves both cells of a ped reference.
-        if (index < 0 || (!running && invoke<int>(id::GET_PLAYER_WANTED_LEVEL,me)!=0)) return "通缉或玩家状态不明";
-        if (!invoke<BOOL>(id::IS_WAYPOINT_ACTIVE)) return "请在地图上设置 GPS 路点";
-        wp = invoke<Vector3>(id::_GET_WAYPOINT_COORDS);
+        if (index<0 || transitioning()) return "角色切换或画面正在过渡";
+        if (!running) wanted=invoke<int>(id::GET_PLAYER_WANTED_LEVEL,me)!=0;
         pos = invoke<Vector3>(id::GET_ENTITY_COORDS,car,FALSE);
-        left = dist(wp,pos);
         speed = invoke<float>(id::GET_ENTITY_SPEED,car);
-        if (!std::isfinite(left) || !std::isfinite(wp.z) || !std::isfinite(speed) || left < 20.f) return "已到达或路点无效";
+        if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(speed)) return "无法确认车辆位置";
         return nullptr;
     }
 };

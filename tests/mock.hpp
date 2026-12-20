@@ -17,10 +17,20 @@ struct Request {
     Q id{},arg[16]{};
     int n{};
 };
+struct Gps {
+    bool valid{},dirty{},calculating{},unstable{};
+    int count{72};
+    Vector3 goal{1580,220,6};
+    float length{1850};
+    uint8_t state{1};
+};
 struct World {
     U game=build, hookv=hook;
     bool story=true, free=true, readFlow=true, active=true, dead=false, react=true;
     int wanted{}, count=1, passengerSeat=0;
+    bool missedPredicate{}, busy{}, faded{}, switching{}, stopped{}, badGps{}, blip{};
+    int length{1850},navReads{},headers[3]{};
+    Gps routes[3]{};
     int category=-1, engines{};
     U catalogMask{};
     bool unseated{};

@@ -31,6 +31,35 @@ MOCK_API BOOL memRead(const void* address,void* out,size_t size) {
         if (size!=sizeof value) std::abort();
         std::memcpy(out,&value,size); return 1;
     };
+    constexpr Q nav=0x320000000, step=0x2fb90;
+    const Q addr=reinterpret_cast<Q>(address);
+    if (addr==img+0x7bc7e88) { ++w.navReads; return scalar(Q(w.badGps?0:img+0x7457d40)); }
+    if (addr==img+0x7457d40+0x30) return scalar(nav);
+    if (addr>=nav+step && addr<nav+4*step) {
+        const int i=int((addr-nav)/step)-1;
+        auto& row=w.routes[i];
+        switch ((addr-nav)%step) {
+        case 0x2f990: {
+            if (size!=32) std::abort();
+            auto bytes=static_cast<unsigned char*>(out); std::memset(bytes,0,size);
+            bytes[0]=row.valid?row.state:0; bytes[1]=row.valid?1:0;
+            auto xyz=row.goal; ++w.headers[i];
+            if (row.unstable && !(w.headers[i]%2)) xyz.x+=50.f;
+            std::memcpy(bytes+16,&xyz,sizeof xyz); return 1;
+        }
+        case 0x2fa10: {
+            if (size!=5) std::abort();
+            auto b=static_cast<unsigned char*>(out); std::memset(b,0,size);
+            b[0]=row.calculating?2:0; b[4]=row.dirty?1:0; return 1;
+        }
+        case 0x10:return scalar(row.count);
+        case 0x2fa70: {
+            if (size!=12) std::abort();
+            const float meters[]={0,0,row.length}; std::memcpy(out,meters,size); return 1;
+        }
+        default: ++w.unexpected; return 0;
+        }
+    }
     switch (reinterpret_cast<Q>(address)) {
     case img+0x4a0186a: return code({0x0d,0x1f,2,0,0,0x89,0x86,0xd0,0,0,0});
     case img+0x3d67687: return code({0x8a,0x8e,0xfa,0,0,0,0xe8,0x5e,0x0d,0xc9,0});
@@ -110,7 +139,7 @@ MOCK_API World* pd_test_world() { return &w; }
 MOCK_API U getGameVersion() { return w.game; }
 MOCK_API U getHookVersion() { return w.hookv; }
 MOCK_API bool gameStoryKnown() { return w.story; }
-MOCK_API BOOL getFlowState(int* out) { ++w.flowCalls; out[0]=1; out[1]=w.free; out[2]=0; out[3]=1; return w.readFlow; }
+MOCK_API BOOL getFlowState(int* out) { ++w.flowCalls; out[0]=!w.stopped; out[1]=w.free; out[2]=w.busy; out[3]=1; return w.readFlow; }
 MOCK_API BOOL nativeExists(Q i) { return i!=w.unavailable; }
 MOCK_API void nativeInit(Q i) { w.request={}; w.request.id=i; }
 MOCK_API void nativePush64(Q a) {
@@ -140,7 +169,17 @@ MOCK_API Q* nativeCall() {
             require(1); return result(int((mask&w.catalogMask)!=0));
         }
     }
+    auto matchesGoal=[](Vector3 pos) {
+        auto equal=[pos](Vector3 other){ return pos.x==other.x && pos.y==other.y && pos.z==other.z; };
+        if (w.active) return equal(w.wp);
+        for (const auto& route:w.routes) if (route.valid && equal(route.goal)) return true;
+        return false;
+    };
     switch (r.id) {
+    case IS_SCREEN_FADED_OUT: require(0); return result(int(w.faded));
+    case IS_PLAYER_SWITCH_IN_PROGRESS: require(0); return result(int(w.switching));
+    case GET_GPS_BLIP_ROUTE_FOUND: require(0); return result(int(w.blip));
+    case GET_GPS_BLIP_ROUTE_LENGTH: require(0); return result(w.length);
     case PLAYER_PED_ID: require(0); return result(w.me);
     case DOES_ENTITY_EXIST: require(2); return result(int(p.valid()));
     case IS_ENTITY_DEAD: require(2); return result(int(p==w.me && w.dead));
@@ -172,21 +211,21 @@ MOCK_API Q* nativeCall() {
         return result(int(a[0]==302 || a[0]==303 || (w.boat && a[0]==w.model)));
     case IS_PED_ON_ANY_BIKE: require(2); if (p!=w.driver) std::abort(); return result(int(w.bike));
     case IS_PED_SHOOTING: require(2); if (p!=w.me) std::abort(); return result(int(w.firing));
-    case HAS_482: require(2); if (p!=w.car) std::abort(); return result(int((w.taskKind&2047)==482));
+    case HAS_482: require(2); if (p!=w.car) std::abort(); return result(int(!w.missedPredicate && (w.taskKind&2047)==482));
     case STATE_482: require(2); if (p!=w.car) std::abort(); return result(w.state);
     case VESSEL_543: {
         require(10); Vector3 wp{}; std::memcpy(&wp,a+4,sizeof wp); Entity boat{a[2],a[3]};
-        if (p!=w.driver || p!=w.me || boat!=w.car || !w.active || w.category<9 || w.category>11 ||
-            wp.x!=w.wp.x || wp.y!=w.wp.y || wp.z!=w.wp.z || a[7]!=0x00800000 ||
+        if (p!=w.driver || p!=w.me || boat!=w.car || !matchesGoal(wp) || w.category<9 || w.category>11 ||
+            a[7]!=0x00800000 ||
             U(a[8])!=std::bit_cast<U>(15.f) || a[9]!=4) std::abort();
         if (w.react) { w.taskKind=0x0018021f; w.style=U(a[7]); w.speed=U(a[6]); w.destination=wp; }
         break;
     }
     case VEHICLE_482: {
         require(7); Vector3 wp{}; std::memcpy(&wp,a+3,sizeof wp);
-        if (p!=w.car || w.driver!=w.me || !w.active || wp.x!=w.wp.x || wp.y!=w.wp.y || wp.z!=w.wp.z ||
+        if (p!=w.car || w.driver!=w.me || !matchesGoal(wp) ||
             (a[2]!=2 && a[2]!=3) || (a[6]!=0x04199003 && a[6]!=0x44180014) || (a[2]==3 && a[6]!=0x44180014)) std::abort();
-        if (w.react) { w.taskKind=0x040c01e2; w.style=U(a[6]); w.speed=U(a[5]); w.state=U(a[2]); }
+        if (w.react) { w.taskKind=0x040c01e2; w.destination=wp; w.style=U(a[6]); w.speed=U(a[5]); w.state=U(a[2]); }
         break;
     }
     case CLEAR_VEHICLE: require(2);

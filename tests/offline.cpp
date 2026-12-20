@@ -144,7 +144,7 @@ void verify() {
     CHECK(keys.empty() && !pageCount && !w.n);
     pass("missing hotkey support or truncated host interface refused without side effects");
     solo(); tick(400); CHECK(!w.n && !w.reads); pass("no automatic driving or task reads on idle solo load");
-    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.0.1"));
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.1.0"));
     CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
     CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
     CHECK(w.calls==0 && !logCalls);
@@ -204,7 +204,7 @@ void verify() {
         switch (i) {
         case 0:w.wanted=1; break;
         case 1:w.dead=true; break;
-        case 2:w.free=false; break;
+        case 2:w.busy=true; break;
         case 3:w.active=false; break;
         case 4:w.wp=w.at; break;
         case 5:w.model=0; break;
@@ -388,13 +388,144 @@ void verify() {
     CHECK(w.n==4 && w.state==3 && w.style==0x44180014);
     pass("a verified shot followed by 548 recovers 482 with active target");
     w.taskKind=548; w.state=0; tick(55);
-    CHECK(w.n==4 && w.state==0); pass("same shot cannot restart repeatedly");
+    CHECK(w.n>=4 && w.n<=6); pass("immediate drops do not loop while the recovery timer is running");
     startFast(); w.firing=true; tick(3); w.firing=false; trigger=0.85f; tick(); trigger=0; tick(70);
     CHECK(w.n==3 && w.taskKind==548); pass("brake has priority over shot recovery");
     startFast(); w.firing=true; tick(3); w.firing=false; w.taskKind=485; tick(65);
     CHECK(w.n==2 && w.taskKind==485); pass("shot never replaces another driving task");
     startFast(); w.firing=true; tick(3); w.firing=false; tick(215); w.taskKind=548; tick(55);
-    CHECK(w.n==2); pass("recovery window expires");
+    CHECK(w.n==4 && w.state==3); pass("recovery no longer requires a recent shot");
+    solo(); w.free=false; w.taskKind=548; w.wanted=3; hit(1); tick(22);
+    CHECK(w.n==2 && w.state==3 && w.flowCalls==1 && w.navReads==0);
+    pass("playable mission permits a manual waypoint and story wanted stars");
+    for (int i=0;i<5;++i) {
+        solo(); w.free=false; w.taskKind=548;
+        if (i==0) w.busy=true;
+        if (i==1) w.stopped=true;
+        if (i==2) w.readFlow=false;
+        if (i==3) w.switching=true;
+        if (i==4) w.faded=true;
+        hit(1); tick(10); CHECK(!w.n);
+    }
+    pass("no launch during flow jump, missing flow, transition or character switch");
+    auto mission=[] {
+        solo(); w.free=false; w.taskKind=548; w.active=false; w.routes[0].valid=true;
+    };
+    mission(); hit(1); tick(22);
+    CHECK(w.n==2 && w.destination.x==w.routes[0].goal.x && status().find("任务导航")!=std::string::npos);
+    CHECK(w.navReads>=2 && w.navReads<=4 && w.flowCalls==1);
+    pass("mission GPS without a manual pin, bounded metadata reads");
+    w.routes[0].goal.y+=150; tick(31);
+    CHECK(w.n==4 && w.destination.y==w.routes[0].goal.y && w.state==3);
+    pass("mission stage reroute keeps hurry and the same driver");
+    w.active=true; w.wp.x=2500; tick(20);
+    CHECK(w.n==6 && w.destination.x==2500 && status().find("手动路点")!=std::string::npos);
+    auto before=w.navReads; w.routes[0].goal.x=2250; tick(20);
+    CHECK(w.navReads==before && w.n==6);
+    w.active=false; tick(24); CHECK(w.n==8 && w.destination.x==2250);
+    pass("manual pin wins immediately, no GPS slot reads until pin cleared, then return to mission");
+    w.routes[0].calculating=true; tick(19); CHECK(w.n==8);
+    w.routes[0].calculating=false; w.routes[0].goal.y+=200; tick(30);
+    CHECK(w.n==10 && w.destination.y==w.routes[0].goal.y);
+    pass("brief mission route recalculation does not cancel or issue stale commands");
+    w.routes[0].valid=false; tick(80); CHECK(w.n==11 && w.taskKind==548);
+    w.routes[0].valid=true; tick(120); CHECK(w.n==11);
+    pass("end of navigation releases once and never restarts on its own");
+    mission(); w.routes[0].goal={52,20,8}; hit(1); tick(18);
+    CHECK(w.n==2); w.at=w.routes[0].goal; tick(22); CHECK(w.taskKind==548);
+    pass("short mission stage and arrival");
+    for(int i=0;i<10;++i) {
+        mission(); auto& r=w.routes[0];
+        if(i==0) r.state=3;
+        if(i==1) r.dirty=true;
+        if(i==2) r.count=0xA00;
+        if(i==3) r.count=1;
+        if(i==4) r.calculating=true;
+        if(i==5) r.unstable=true;
+        if(i==6) r.goal.z=std::numeric_limits<float>::quiet_NaN();
+        if(i==7) r.goal.x=64000.f;
+        if(i==8) w.badGps=true;
+        if(i==9) w.routes[1].valid=true;
+        hit(1); tick(20); CHECK(!w.n);
+    }
+    pass("arrived, invalid, unstable, re-planning or ambiguous mission slots are refused");
+    mission(); w.routes[1].valid=true; w.routes[1].goal.x=3500; w.routes[1].length=3850;
+    w.blip=true; w.length=3848; hit(1); tick(25);
+    CHECK(w.n==2 && w.destination.x==3500);
+    pass("active route length resolves a unique auxiliary destination");
+    mission(); w.routes[1].valid=true; w.routes[1].goal.x=3500; w.blip=true;
+    hit(1); tick(25); CHECK(!w.n);
+    pass("ambiguous lengths never guess");
+    mission(); w.routes[0].valid=false; w.routes[2].valid=true;
+    hit(1); tick(25); CHECK(!w.n);
+    w.blip=true; hit(1); tick(25); CHECK(w.n==2);
+    pass("auxiliary objectives require corroboration by active GPS");
+    mission(); w.active=true; w.wp.x=std::numeric_limits<float>::quiet_NaN();
+    hit(1); tick(20); CHECK(!w.n && !w.navReads);
+    pass("invalid manual pin never silently falls through to mission");
+    mission(); w.model=302; w.category=9; w.taskKind=550; trigger=.6f; hit(1); tick(16);
+    CHECK(!w.n); trigger=0; tick(25); CHECK(w.n==2 && (w.taskKind&2047)==543);
+    w.taskKind=550; tick(120); CHECK(w.n==4 && (w.taskKind&2047)==543);
+    pass("boat mission navigation, throttle handoff and interrupted 543 recovery");
+    mission(); w.model=301; w.category=7; w.taskKind=549; action("普通出发"); tick(22);
+    w.state=0; w.taskKind=549; tick(45); CHECK(w.n==2 && w.state==2 && w.speed==bits(35.f));
+    pass("motorcycle in a mission recovers the selected normal mode");
+    mission(); w.category=8; w.taskKind=549; hit(1); tick(22);
+    w.taskKind=549; w.state=0; tick(50); CHECK(w.n==4 && w.speed==bits(1.7f));
+    pass("a dropped cycle task starts back at its staged speed");
+    startFast(); w.taskKind=548; w.state=0; tick(44);
+    CHECK(w.n==4 && w.state==3 && w.style==hurry.flags);
+    pass("uncommanded road interruption recovers with no gunshot");
+    for (int i=0;i<7;++i) {
+        startFast(); w.taskKind=548; w.state=0; tick(4);
+        if (i==0) w.brake=.6f;
+        if (i==1) w.stickX=.9f;
+        if (i==2) trigger=.7f;
+        if (i==3) hit(1);
+        if (i==4) action("结束驾驶");
+        if (i==5) pressed='A';
+        if (i==6) onOff(nullptr,nullptr);
+        tick(3); pressed=0; trigger=w.brake=w.stickX=0; tick(100); CHECK(w.n==2);
+    }
+    pass("all explicit takeover and effects-off paths permanently cancel pending recovery");
+    for (int i=0;i<10;++i) {
+        startFast(); w.taskKind=548; w.state=0; tick(4);
+        if (i==0) w.driver=l;
+        if (i==1) w.unseated=true;
+        if (i==2) w.switching=true;
+        if (i==3) w.faded=true;
+        if (i==4) w.mission=12;
+        if (i==5) w.taskKind=462;
+        if (i==6) w.active=false;
+        if (i==7) w.model=altKey;
+        if (i==8) w.busy=true;
+        if (i==9) w.at=w.wp;
+        tick(100); CHECK(w.n==2);
+    }
+    pass("do not reclaim the vehicle from another mission, player, seat or changed context");
+    startFast(); w.taskKind=0; w.state=0; tick(15); CHECK(w.n==2);
+    w.taskKind=548; tick(20); CHECK(w.n==4 && w.state==3);
+    pass("a transient empty slot must become a verified manual task before recovery");
+    startFast(); w.state=2; w.speed=bits(17.f); w.style=0x1234; tick(70);
+    CHECK(w.n==2 && w.state==2); pass("an unrelated replacement 482 is preserved");
+    startFast();
+    for (int i=0;i<4;++i) { w.taskKind=548; w.state=0; tick(80); }
+    CHECK(w.n==8 && w.state==0 && status().find("待命")!=std::string::npos);
+    pass("at most three restorations within a 30 second window");
+    startFast(); w.blip=true; w.actual=10;
+    for(int i=0;i<90;++i) { w.length-=17; w.at.x-=1; tick(20); }
+    CHECK(w.n==2 && w.state==3);
+    pass("GPS progress prevents a false timeout on long detours");
+    startFast(); w.actual=7; tick(1300);
+    CHECK(w.n==4 && w.state==3); tick(1300); CHECK(w.taskKind==548);
+    pass("one road replanning attempt precedes a hard no-progress release");
+    startFast(); w.missedPredicate=true; tick(36); CHECK(w.n==2);
+    w.missedPredicate=false; tick(22); w.brake=.8f; tick(14);
+    CHECK(w.n==3 && w.taskKind==548 && note.find("手动接管")!=std::string::npos);
+    pass("brief disagreement with the active-task query preserves takeover and the stop reason");
+    startFast(); w.view=0; w.taskKind=548; w.state=0; tick(23);
+    CHECK(w.n==2); w.view=1; tick(46); CHECK(w.state==3 && w.n==4);
+    pass("brief task read failure does not discard an active recovery");
     startFast(); w.actual=8; tick(160); CHECK(w.reads>0); auto reads=w.reads; tick(400); CHECK(w.reads==reads);
     pass("no internal polling during stable driving");
 }
