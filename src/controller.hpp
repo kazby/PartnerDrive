@@ -1,399 +1,493 @@
 #pragma once
-#include "host.hpp"
 #include "task_read.hpp"
+#include <atomic>
 
 namespace pd {
-enum Mode { Idle, Observing, Auto, Waiting, Ready, Window, Starting, Driving };
+// Only when the user enables observation. Vendor callbacks may run off-thread.
+// Copy a filtered event in a try-lock. All script calls and logging stay on tick.
+namespace pairedtrace {
+constexpr Q secondary=0xF5A0B2E8145DF7E1ULL, pedClear=0xE9500D321E10C3EDULL;
+constexpr Q cruise=0x82CE26F7A3647B42ULL, style=0x827750982531E41CULL;
+struct Event { Q id{},a[10]{}; LARGE_INTEGER stamp{}; U frame{}; };
+inline std::atomic_flag busy=ATOMIC_FLAG_INIT;
+inline std::atomic<U> frame{};
+inline Vehicle boat{};
+inline Ped pilot{};
+inline Event events[16]{};
+inline int count{};
+inline bool installed{};
+inline void watch(Q value,const Q* args,int n,const Q*) {
+    const bool route=value==id::VESSEL_543;
+    const bool vessel=value==id::CLEAR_VEHICLE || value==secondary;
+    const bool who=value==pedClear || value==cruise || value==style;
+    const int cells=route?10:vessel?2:value==pedClear?4:3;
+    if ((!route && !vessel && !who) || n!=cells || !args ||
+        busy.test_and_set(std::memory_order_acquire)) return;
+    const int offset=route?2:0;
+    const auto ref=who?pilot:boat;
+    if (ref.valid() && args[offset]==ref.a && args[offset+1]==ref.b && count<16) {
+        auto& e=events[count++];
+        QueryPerformanceCounter(&e.stamp);
+        e.frame=frame.load(std::memory_order_relaxed); e.id=value;
+        std::memcpy(e.a,args,sizeof(Q)*size_t(n));
+    }
+    busy.clear(std::memory_order_release);
+}
+inline void reset() {
+    if (busy.test_and_set(std::memory_order_acquire)) return;
+    boat={}; pilot={}; count=0;
+    busy.clear(std::memory_order_release);
+}
+inline bool drain(const Scene& s) {
+    if (!installed) {
+        installed=true;
+        for (Q nativeId:{id::VESSEL_543,id::CLEAR_VEHICLE,secondary,pedClear,cruise,style}) {
+            const auto ok=nativeWatch(nativeId,watch);
+            log("PD7 watch=%016llX ok=%d",nativeId,int(ok));
+        }
+    }
+    Event copy[16]{};
+    if (busy.test_and_set(std::memory_order_acquire)) return false;
+    int n=boat==s.car && pilot==s.driver?count:0;
+    for (int i=0;i<n;++i) copy[i]=events[i];
+    count=0; boat=s.car; pilot=s.driver;
+    busy.clear(std::memory_order_release);
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    for (int i=0;i<n;++i) {
+        auto& e=copy[i]; const auto* a=e.a;
+        double ms=double(e.stamp.QuadPart)/double(freq.QuadPart)*1000.;
+        if (e.id!=id::VESSEL_543) {
+            log("PD7 other native=%016llX frame=%u stamp=%.3f",e.id,e.frame,ms); continue;
+        }
+        Ped p{a[0],a[1]}; Vector3 targetPos{};
+        std::memcpy(&targetPos,a+4,sizeof targetPos);
+        log("PD7 original native=%016llX frame=%u stamp=%.3f driver=%d speed=%.4f style=%08X p5=%.4f flags=%u deltaWP=%.1f dz=%.3f",
+            e.id,e.frame,ms,int(p==s.driver),std::bit_cast<float>(U(a[6])),
+            U(a[7]),std::bit_cast<float>(U(a[8])),U(a[9]),s.left>0?dist(s.wp,targetPos):-1.f,targetPos.z-s.wp.z);
+    }
+    return n>0;
+}
+}
+enum Mode { Idle, Coasting, Checking, Driving, Releasing };
+// Heading and displacement are read through the public SDK only. The sign of
+// travel is estimated over a short window; no forces or input events are sent.
+struct BoatMotion {
+    Vector3 startPos{}, bow{};
+    U since{}, lastTurn{}, lastLog{};
+    bool initialized{}, reversing{}, valid{};
+    float along{}, headingError{}, turn{};
+    void update(const Scene& s,U now) {
+        if (initialized && now-since<650) return;
+        auto f=invoke<Vector3>(id::GET_ENTITY_FORWARD_VECTOR,s.car);
+        const auto len=std::hypot(f.x,f.y);
+        if (!std::isfinite(len) || len<0.25f || len>1.1f) { initialized=valid=reversing=false; return; }
+        f.x/=len; f.y/=len;
+        if (initialized && now-since<=2000) {
+            const auto dt=0.001f*float(now-since);
+            const float dx=s.pos.x-startPos.x,dy=s.pos.y-startPos.y;
+            const float moved=std::hypot(dx,dy);
+            const float rate=moved/dt;
+            turn=std::acos(std::clamp(bow.x*f.x+bow.y*f.y,-1.f,1.f))*57.29578f;
+            headingError=std::acos(std::clamp(((s.wp.x-s.pos.x)*f.x+(s.wp.y-s.pos.y)*f.y)/s.left,-1.f,1.f))*57.29578f;
+            const bool reverseBefore=reversing;
+            valid=std::isfinite(rate) && std::isfinite(turn) && std::isfinite(headingError) && rate<105.f && turn<90.f;
+            const auto mx=bow.x+f.x,my=bow.y+f.y;
+            along=valid?(dx*mx+dy*my)/(dt*std::max(0.1f,std::hypot(mx,my))):0;
+            reversing=valid && along<-.45f && along<-.4f*rate;
+            if (valid && (reversing || turn>5.f)) lastTurn=now;
+            if (now-lastLog>=3000 || reverseBefore!=reversing) {
+                log("PD7 course valid=%d along=%.2f reverse=%d turn=%.1f angleToPin=%.1f speed=%.2f left=%.1f",
+                    int(valid),along,int(reversing),turn,headingError,s.speed,s.left);
+                lastLog=now;
+            }
+        } else valid=reversing=false;
+        since=now; startPos=s.pos; bow=f; initialized=true;
+    }
+    bool maneuver(U now) const { return lastTurn && now-lastTurn<18000; }
+};
 struct Controller {
     Mode mode{};
-    driveview::Reader reader{};
-    bool armed=true, autoValid{}, pendingProof{}, collecting{};
-    U autoCheck=1000, armUntil=120000, autoOrigin{}, autoCalls{}, autoPrinted{}, padMarks{}, lastPad{}, nextPrint{};
-    bool padHeld{};
-    Profile saved{}, candidate{};
-    bool have{}, owns{}, queued{}, needFast{}, fast{}, watching{};
-    U now{}, since{}, checked{}, deadline{}, firstAt{}, lastAt{}, phase{}, readyAt{}, launchAt{}, opIndex{}, opStart{};
-    U lastProgress{}, nextStats{}, lastMission{}, seen{}, shown{}, reportAt{};
-    U counts[std::size(id::observed)]{};
+    bool fast{}, watching{}, paired{}, padHeld{}, requested{}, fireQuery{}, driveByQuery{}, r1{}, shot{};
+    U now{}, due{}, lastScene{}, lastPad{}, checks{}, verifyAt{}, actAt{}, testStep{}, lastLog{}, noProgress{}, releases{};
+    Q model{};
+    Kind kind=Kind::Unknown;
+    U coastAt{};
+    bool pendingFast{}, pendingTrial{}, movingSeen{};
+    U lastShot{}, lastRecovery{}, recoveries{}, lastR1{}, stuckSince{};
+    bool recoveryArmed{};
+    Path path{Path::Road};
+    BoatMotion motion{}; bool headingAvailable{};
+    bool isCycle() const { return path==Path::Bicycle; }
+    float bicycleLimit{}, previousPitch{};
+    U lastStep{}, lastAttitude{}, lastPitchLog{};
+    bool easing{};
+    bool boatTask() const { return path==Path::Boat; }
+    bool classRoute() const { return path==Path::ByClass; }
+    U expectedType() const { return boatTask()?vesselType:taskType; }
+    bool owns(const driveview::Snapshot& a) const {
+        if (a.code || a.type()!=expectedType()) return false;
+        if (!boatTask()) return true;
+        // Do not cancel or retarget a different 543 that has taken over the boat.
+        return a.boatMatches(issued,wp) || (mode==Checking && a.boatMatches(desired(false),wp));
+    }
+    bool stillOurs() const {
+        if (!boatTask()) return active482(car);
+        return owns(driveview::sample(driver,car)) && sameDriver(driver,car);
+    }
     float closest{};
-    Ped driver{}, passenger{};
+    bool custom{}, dirty{}, overridden{}, originalOnly{};
+    int kmh[2]{126,288};
+    Setting issued{};
+    U editAt{};
+    void edit() { dirty=true; editAt=now+350; if (!testStep) originalOnly=false; }
+    float bicycleTarget(bool accelerated) const {
+        // Class 8 was observed pitching over on a road-car command. Keep the
+        // real driving interface and style with a reduced, staged target only.
+        const float wanted=custom && !originalOnly ? float(kmh[accelerated?1:0])/3.6f : (accelerated?5.f:3.f);
+        return std::min(6.f,wanted);
+    }
+    Setting desired(bool accelerated) const {
+        Setting t=boatTask()?(accelerated?sailFast:sail):target(accelerated);
+        if (classRoute()) t.mode=2;
+        if (custom && !originalOnly) t.speed=float(kmh[accelerated?1:0])/3.6f;
+        if (isCycle()) {
+            t.speed=std::min(bicycleTarget(accelerated),bicycleLimit);
+            // The class-8 normal request alone stayed in state 0. Use the
+            // confirmed running branch for riding and vary only cruise speed.
+            if (!accelerated) { t.flags=hurry.flags; t.mode=3; }
+        }
+        return t;
+    }
+    const char* player="";
+    Ped driver{};
     Vehicle car{};
     Vector3 wp{};
-    const Seq* seq{};
-    char status[256]{};
-    void tell(const char* why) {
-        snprintf(status,sizeof status,"%s",why);
-        api->notify(ctx(),status); log("PD1 %s",status);
+    void tell(const char* msg) {
+        api->notify(ctx(),msg); log("PD5 %s",msg);
     }
-    bool learning() const { return mode==Waiting || mode==Ready || mode==Window; }
-    bool moving() const { return mode==Starting || mode==Driving; }
-    void stop(const char* why, bool relinquish=true) {
-        if (mode==Observing) {
-            log("PD1 observation-end driver_calls=%u marks=%u last_mission=%u",seen,phase,lastMission);
-            for (U i=0; i<std::size(id::observed); ++i)
-                if (counts[i]) log("PD1 count %s %u",id::observed[i].name,counts[i]);
+    void idle() {
+        mode=Idle; easing=false; testStep=0; requested=false; driver={}; car={}; due=now+2000;
+        padHeld=r1=shot=recoveryArmed=false; lastShot=lastRecovery=recoveries=lastR1=stuckSince=0;
+    }
+    void confirmRelease() {
+        if (!sameDriver(driver,car)) { idle(); return; }
+        auto a=driveview::sample(driver,car);
+        const bool active=active482(car);
+        log("PD5 releaseCheck code=%d type=%u has482=%d attempts=%u actual=%.2f",
+            a.code,a.type(),int(active),releases,invoke<float>(id::GET_ENTITY_SPEED,car));
+        if ((a.code==10 || (a.code==0 && a.type()!=expectedType())) && (boatTask() || !active)) {
+            const bool manualNow=a.code==10 || a.playerControlled();
+            idle(); return tell(manualNow?"搭档任务已解除，请自行制动":"车辆已有其他任务，停止干预");
         }
-        if (mode==Auto)
-            log("PD1 auto-end phases=%u calls=%u pad=%u eligible=%u",phase,autoCalls,padMarks,U(autoValid));
-        armed=false;
-        Batch pending{};
-        const bool complete = observer.take(pending);
-        observer.close();
-        if (owns && relinquish && complete && !pending.n) release(driver,car,mode==Starting);
-        owns=queued=needFast=fast=false; seq=nullptr;
-        mode=Idle; car={}; driver={}; passenger={};
-        if (why) tell(why);
-    }
-    bool watchAll(bool partial=false) {
-        if (watching) return true;
-        U ok=0;
-        for (auto b: id::observed) {
-            if (!nativeExists(b.value) || !nativeWatch(b.value,watch)) {
-                log("PD1 unavailable watcher %s",b.name);
-                if (!partial) { tell("监听不完整，已禁用复用，可尝试仅观察"); return false; }
-            } else ++ok;
+        if (releases<2 && (owns(a) || (!boatTask() && active)) && sameDriver(driver,car)) {
+            invoke<void>(id::CLEAR_VEHICLE,car); ++releases; due=now+600; return;
         }
-        watching=ok==std::size(id::observed);
-        if (!ok) tell("当前环境无法监听驾驶调用");
-        else if (!watching) log("PD1 observer partial=%u",ok);
-        return ok!=0;
+        due=now+2000;
+        if (releases<3) { releases=3; tell("未确认解除，请按结束驾驶重试"); }
     }
-    bool begin(Scene& s) {
-        if (mode!=Idle) { tell("请先停止当前操作"); return false; }
-        if (const char* reason=s.read()) { tell(reason); return false; }
-        if (!freeRoam()) { tell("未确认自由活动，请稍后重试"); return false; }
-        if (!roadCar(s.model)) { tell("请用支持的普通公路汽车"); return false; }
-        if (s.left<100.f) { tell("请设置较远的 GPS 路点"); return false; }
-        return true;
-    }
-    void bind(const Scene& s) {
-        armed=false;
-        driver=s.driver; car=s.car; passenger=s.front; wp=s.wp;
-        since=checked=lastAt=now;
-        observer.open(driver,car);
-    }
-    void arm() {
-        if (mode!=Idle) return tell("请先停止当前模式");
-        armed=true; autoCheck=now; armUntil=now+120000;
-        tell("等候双人副驾 · 从普通驾驶开始");
-    }
-    void tryAuto() {
-        if (!armed || now<autoCheck) return;
-        if (now>armUntil) { armed=false; return; }
-        autoCheck=now+1500;
-        Scene s;
-        if (const char* reason=s.read(true)) {
-            if (autoCheck<4000) log("PD1 auto-await %s",reason);
-            return;
+    void stop(const char* why) {
+        if (mode==Coasting) { idle(); if (why) tell("已取消交接"); return; }
+        if (mode==Idle) { if (why) tell("当前没有本插件启动的任务"); return; }
+        if (why) log("PD5 stop reason=%s",why);
+        if (!sameDriver(driver,car)) {
+            idle(); if (why) tell("已离开原驾驶位"); return;
         }
-        if (s.me!=s.front || !s.pair() || !live(s.driver)) {
-            if (s.driver.valid() && s.me!=s.driver && !s.pair()) {
-                log("PD1 auto waiting: otherDriver=%d n=%d mission=%u passengerSlot=%d",int(s.other==s.driver),s.passengers,s.mission,s.passengerSlot);
-                autoCheck=now+5000;
-            }
-            return;
-        }
-        if (!freeRoam()) { log("PD1 auto waiting on free roam"); autoCheck=now+9000; return; }
-        if (!watchAll(true)) { armed=false; return; }
-        autoValid=watching && s.mission==route && roadCar(s.model) && invoke<BOOL>(id::IS_WAYPOINT_ACTIVE);
-        if (invoke<BOOL>(id::IS_WAYPOINT_ACTIVE)) s.wp=invoke<Vector3>(id::_GET_WAYPOINT_COORDS);
-        candidate=Profile{}; candidate.car=s.model;
-        bind(s); mode=Auto; phase=0; collecting=pendingProof=padHeld=false;
-        autoCalls=autoPrinted=padMarks=lastPad=0; nextPrint=nextStats=now;
-        reader={};
-        lastMission=s.mission;
-        log("PD1 auto-seat driver=other passenger=me physical_index=%d count=%d",s.passengerSlot,s.passengers);
-        log("PD1 auto-start seat=pair model=%016llX mission=%u wp=%d full=%u eligible=%u",
-            s.model,s.mission,invoke<BOOL>(id::IS_WAYPOINT_ACTIVE),U(watching),U(autoValid));
-        tell("自动记录中 · 原版加速、减速各两次 · 每次间隔 4 秒");
-    }
-    void confirm() {
-        if (!pendingProof || mode!=Idle || candidate.check()) return tell("暂无完整的自动样本");
-        saved=candidate; have=true; pendingProof=false;
-        log("PD1 paired auto-confirmed fast=%08X normal=%08X model=%016llX",saved.edge[0].style(),saved.edge[1].style(),saved.car);
-        tell("已确认两轮自动采样，单人试用已解锁");
-    }
-    void autoTick(const Scene& s,const Batch& b) {
-        if (!s.pair() || s.driver!=driver || s.me!=passenger || s.car!=car || !live(driver))
-            return stop("自动记录结束，座位或车辆变化");
-        const bool point=invoke<BOOL>(id::IS_WAYPOINT_ACTIVE)!=0;
-        if (!point || s.mission!=route || s.model!=candidate.car ||
-            dist(wp,invoke<Vector3>(id::_GET_WAYPOINT_COORDS))>8.f) autoValid=false;
-        KeroPadStateV1 pad{}; pad.size=sizeof pad;
-        if (api->pad_state(ctx(),&pad)==KEROSENE_OK && pad.connected) {
-            const bool combo=(pad.buttons & KEROSENE_PAD_RIGHT) && ((pad.buttons|pad.pressed)&KEROSENE_PAD_X);
-            if (combo && !padHeld && (lastPad==0 || now-lastPad>700)) {
-                ++padMarks; lastPad=now;
-                log("PD1 auto-pad t=%u toggle=%u mission=%u calls=%u",now,padMarks,s.mission,autoCalls);
-            }
-            padHeld=combo;
-        }
-        reader.report(s,now,padMarks,lastPad==now);
-        if (now>=nextPrint) { autoPrinted=0; nextPrint=now+10000; }
-        if (now>=nextStats || lastMission!=s.mission) {
-            if (autoPrinted<25) {
-                log("PD1 auto-state t=%u mission=%u wp=%d speed_mps=%.2f calls=%u pad=%u eligible=%u",
-                    now,s.mission,int(point),s.speed,autoCalls,padMarks,U(autoValid));
-                ++autoPrinted;
-            }
-            nextStats=now+4000; lastMission=s.mission;
-        }
-        for (U i=0;i<b.n;++i) {
-            auto e=b.data[i]; ++autoCalls;
-            if (autoPrinted<25) { trace(e,"automatic",phase+1); ++autoPrinted; }
-            if (!autoValid) continue;
-            if (!collecting) {
-                if (now-since<1000 || (phase && now-lastAt<2000)) { autoValid=false; continue; }
-                autoOrigin=e.ms; collecting=true;
-            }
-            e.call.ms=e.ms-autoOrigin;
-            if (!candidate.edge[phase].append(e.call)) autoValid=false;
-            lastAt=now;
-        }
-        if (autoValid && collecting && now-lastAt>=1300) {
-            auto& e=candidate.edge[phase];
-            if (!e.style() || (phase>=2 && !candidate.edge[phase-2].repeats(e))) {
-                autoValid=false;
-                log("PD1 auto-diagnostic: missing style or different repeats");
-            } else {
-                collecting=false; ++phase;
-                log("PD1 auto-edge %u count=%u style=%08X",phase,e.n,e.style());
-                if (phase==4) {
-                    if (const char* why=candidate.check()) return stop(why);
-                    pendingProof=true;
-                    return stop("两轮匹配 · 请确认刚才顺序为加、减、加、减");
-                }
-                tell(phase%2?"已记录一次变化，下一次原版减速":"已记录一次变化，下一次原版加速");
-            }
-        }
-        if (now-since>300000) stop("自动记录结束，未形成完整证据");
-    }
-    void observe() {
-        if (mode!=Idle) return tell("请先结束当前操作");
-        Scene s;
-        if (const char* why=s.read(true)) return tell(why);
-        if (!s.solo() && !(s.pair() && live(s.other) && s.front==s.me))
-            return tell("仅观察限主角坐副驾由搭档驾驶，或主角单独驾驶");
-        if (!freeRoam()) return tell("未确认自由活动，请稍后重试");
-        if (!watchAll(true)) return;
-        bind(s); mode=Observing; phase=0; seen=shown=0;
-        for (auto& n:counts) n=0;
-        lastMission=s.mission; nextStats=reportAt=now;
-        log("PD1 observation t=%u mission=%u model=%016llX full=%u seat=%s",now,s.mission,s.model,U(watching),s.solo()?"solo":"pair");
-        tell(s.solo()?"单人对照观察 45 秒 · 不解锁驾驶":"仅观察 45 秒 · 指令前按标记 · 不解锁驾驶");
-    }
-    void observeTick(const Scene& s,const Batch& b) {
-        const bool seat = passenger.valid() ? s.pair() && s.me==passenger : s.solo();
-        if (!seat || s.driver!=driver || s.car!=car || !live(s.driver))
-            return stop("观察结束，驾驶位或搭档已变化");
-        if (now>=reportAt) { reportAt=now+10000; shown=0; }
-        if (now>=nextStats || s.mission!=lastMission) {
-            if (shown<24) {
-                log("PD1 state t=%u mission=%u speed_mps=%.2f waypoint=%d calls=%u",
-                    now,s.mission,s.speed,invoke<BOOL>(id::IS_WAYPOINT_ACTIVE),seen);
-                ++shown;
-            }
-            nextStats=now+2000; lastMission=s.mission;
-        }
-        for (U i=0;i<b.n;++i) {
-            const auto& e=b.data[i]; ++seen; ++counts[e.slot];
-            if (shown<24) { trace(e,"observe",phase); ++shown; }
-        }
-        if (now-since>=45000) stop(seen?"仅观察结束，结果在 ViceHook.log 中":"未观察到所选调用，不能据此判断原版实现");
-    }
-    void prepare() {
-        Scene s;
-        if (!begin(s)) return;
-        if (!s.pair() || !live(s.other)) return tell("采样需要两位真实主角坐在前排");
-        if (!watchAll()) return;
-        candidate=Profile{}; candidate.car=s.model; pendingProof=false;
-        bind(s);
-        mode=Waiting; phase=0; readyAt=0; firstAt=0;
-        log("PD1 capture build=%u model=%016llX mission=%u",build,s.model,s.mission);
-        tell(s.me==driver ? "现在用原版切到副驾，先保持普通驾驶" : "保持副驾普通驾驶，等待采样提示");
-    }
-    void mark() {
-        if (mode==Observing) {
-            ++phase;
-            if (!passenger.valid()) {
-                log("PD1 observation-mark %u t=%u expected=solo-control",phase,now);
-                return tell("单人对照已标记，不会记录为搭档指令");
-            }
-            log("PD1 observation-mark %u t=%u expected=%s",phase,now,phase%2?"faster":"normal");
-            return tell(phase%2?"已标记 · 现在选择原版加速":"已标记 · 现在选择原版减速");
-        }
-        if (mode!=Ready) return tell("先准备采样，等普通驾驶稳定或上一轮完成");
-        if (now-lastAt < 1000) return tell("请等原版任务稳定后再标记");
-        mode=Window; deadline=now+7500; firstAt=0; since=now;
-        log("PD1 mark %u %s",phase+1,phase%2?"normal":"faster");
-        tell(phase%2 ? "7 秒内用原版发一次「减速」" : "7 秒内用原版发一次「加速」");
-    }
-    void ready() {
-        mode=Ready; deadline=now+45000;
-        char msg[160]{};
-        snprintf(msg,sizeof msg,"第 %u/4 次 · 先按标记，再选原版「%s」",phase+1,phase%2?"减速":"加速");
-        tell(msg);
-    }
-    void sample(const Scene& s, const Batch& b) {
-        if (!s.pair() || s.driver!=driver || s.front!=passenger || !live(driver) || !live(passenger))
-            return stop("采样中止，前排身份或座位发生变化");
-        if (mode==Waiting) {
-            if (now-since>45000) return stop("未确认副驾、双方身份及 GPS 任务 9");
-            if (s.me!=passenger) { readyAt=0; return; }
-            for (U i=0; i<b.n; ++i) {
-                auto e=b.data[i]; trace(e,"base",0); lastAt=now;
-                if (e.call.op==Wander) {
-                    if (candidate.start.n) return stop("起步任务重复，无法分离普通驾驶");
-                    firstAt=e.ms;
-                }
-                if (candidate.start.n || e.call.op==Wander) {
-                    e.call.ms=e.ms-firstAt;
-                    if (!candidate.start.append(e.call)) return stop("原版起步调用超出支持范围");
-                } else if (e.slot>=4) {
-                    // Clear/setup before acquiring the GPS task must not be repurposed.
-                    if (e.slot<20) return stop("捕获到额外驾驶任务或司机属性，不能完整复用");
-                }
-            }
-            if (s.mission!=route) { readyAt=0; return; }
-            if (!readyAt) readyAt=now;
-            if (now-readyAt>=1400 && now-lastAt>=1200) {
-                log("PD1 baseline mission=%u calls=%u",s.mission,candidate.start.n);
-                ready();
-            }
-            return;
-        }
-        if (s.me!=passenger || s.mission!=route) return stop("主角已离开副驾或 GPS 任务已变化");
-        if (mode==Ready) {
-            if (b.n) { trace(b.data[0],"outside",phase+1); return stop("未标记时出现驾驶操作，已排除本轮样本"); }
-            if (now>deadline) stop("等待标记超时");
-            return;
-        }
-        Seq& edge=candidate.edge[phase];
-        for (U i=0; i<b.n; ++i) {
-            auto e=b.data[i]; trace(e,"edge",phase+1);
-            if (!edge.n) {
-                if (e.ms < since+150 || e.ms>deadline) return stop("调用发生在指令窗口外，请重新录制");
-                firstAt=e.ms;
-            }
-            e.call.ms=e.ms-firstAt;
-            if (!edge.append(e.call)) return stop("遇到未支持的调用、参数或时序，已停止");
-            lastAt=now;
-        }
-        if (!edge.n) {
-            if (now>deadline) stop("未捕获目标司机的指令，无法确认原版路径");
-            return;
-        }
-        if (now-firstAt < maxSpan+250 || now-lastAt<1050) return;
-        if (!edge.style()) return stop("缺少驾驶行为切换证据，仅有速度不足");
-        if (phase>=2 && !candidate.edge[phase-2].repeats(edge)) return stop("同一指令两次结果不同，未采用");
-        ++phase;
-        if (phase<4) return ready();
-        if (const char* reason=candidate.check()) return stop(reason);
-        saved=candidate; have=true;
-        log("PD1 paired 2x fast=%08X normal=%08X model=%016llX",saved.edge[0].style(),saved.edge[1].style(),saved.car);
-        stop("两轮调用一致，单人试用已解锁，可手动保存");
-    }
-    void schedule(const Seq& s) {
-        seq=&s; opIndex=0; opStart=now;
-    }
-    void runDue() {
-        while (seq && opIndex<seq->n && now-opStart>=seq->data[opIndex].ms) {
-            const auto& c=seq->data[opIndex++];
-            if (c.op==Wander) { owns=true; launchAt=now; }
-            issue(c,driver,car);
-        }
-        if (seq && opIndex==seq->n) seq=nullptr;
-    }
-    void start() {
-        if (!have || saved.check()) return tell("尚无通过核对的搭档样本");
-        Scene s;
-        if (!begin(s)) return;
-        if (!s.solo()) return tell("仅限主角独自坐在驾驶位");
-        if (saved.car!=s.model) return tell("请使用采样时的同款车型");
-        if (s.mission!=0 || manual()) return tell("先关闭其他自动驾驶，松开驾驶键");
-        if (!watchAll()) return;
-        bind(s); mode=Starting; owns=false; needFast=saved.needsEdge(); fast=!needFast;
-        queued=false; closest=s.left; lastProgress=nextStats=now;
-        schedule(saved.first());
-        log("PD1 solo start model=%016llX mission=%u",s.model,s.mission);
-        runDue();
-        tell("已提交原版任务，正在核对 GPS 状态");
-    }
-    void change() {
-        if (mode!=Driving || queued || seq) return tell("请先等待单人任务稳定");
-        queued=true;  // revalidate seat, waypoint, game ownership and inputs in tick before any mutation
-    }
-    void drive(const Scene& s, const Batch& b) {
-        if (b.n) { trace(b.data[0],"external",0); return stop("游戏脚本介入，已让出控制",false); }
-        if (!s.solo() || s.me!=driver || s.driver!=driver) return stop("驾驶位或乘客发生变化，已停止");
-        if (manual()) return stop("已手动接管");
-        if (s.mission!=route) {
-            if (mode==Starting && (s.mission==0 || s.mission==7)) {
-                if (now-launchAt>2000) return stop("未进入 GPS 任务 9，已停止");
-                runDue(); return;
-            }
-            return stop("车辆任务改变，已让出控制",false);
-        }
-        runDue();
-        if (mode==Starting && !seq && now-launchAt>=300) {
-            if (needFast) {
-                needFast=false; fast=true;
-                schedule(saved.edge[0]); runDue(); launchAt=now;
+        // The real script called this with the vehicle in the character-switch trace.
+        // A fresh type check is used when the script's 482 predicate is not available.
+        bool active=boatTask()?stillOurs():active482(car);
+        if (!active && !boatTask()) active=owns(driveview::sample(driver,car));
+        if (!active && boatTask()) {
+            const auto a=driveview::sample(driver,car);
+            if (!a.code && a.type()==vesselType && !owns(a)) {
+                idle(); if (why) tell("船只任务已被替换，停止干预");
                 return;
             }
-            mode=Driving; tell(fast ? "单人加速指令已发出 · GPS 任务 9" : "单人普通指令已发出 · GPS 任务 9");
         }
-        if (mode==Driving && queued && !seq) {
-            queued=false; fast=!fast;
-            schedule(saved.edge[fast?0:1]); mode=Starting; launchAt=now; runDue();
+        releases=0;
+        if (active) {
+            invoke<void>(id::CLEAR_VEHICLE,car); ++releases;
+            log("PD5 release native=%016llX sameDriver=1",id::CLEAR_VEHICLE);
         }
-        if (s.left<closest-15.f) { closest=s.left; lastProgress=now; }
-        if (now-lastProgress>45000 || (closest<50.f && s.left>closest+30.f)) return stop("路线长时间无进展，已交还控制");
-        if (now>=nextStats) {
-            nextStats=now+2000;
-            log("PD1 live mission=%u requested=%s speed_mps=%.2f remaining_m=%.0f",s.mission,fast?"fast":"normal",s.speed,s.left);
+        mode=Releasing; due=now+400; testStep=0; requested=false;
+    }
+    void send(bool route) {
+        const auto t=desired(fast);
+        // On a route change the game sends mode 2 at the new pin, then mode 3
+        // in the same frame to retain hurry. A pure speed change is one call.
+        if (boatTask()) {
+            if (route && fast) boatCommand(driver,car,wp,desired(false));
+            boatCommand(driver,car,wp,t);
+        } else {
+            if (route && isCycle()) command(car,wp,Setting{ordinary.flags,std::min(bicycleLimit,2.f),2});
+            else if (route && fast && !classRoute()) command(car,wp,desired(false));
+            command(car,wp,t);
         }
+        issued=t; dirty=false; overridden=custom && !originalOnly;
+        mode=Checking; verifyAt=now; due=now+350; checks=0; requested=false;
+    }
+    bool onWater() const { return boatTask() || kind==Kind::Boat || kind==Kind::Water; }
+    bool inAirClass() const { return kind==Kind::Plane || kind==Kind::Rotor; }
+    void start(bool accelerate=true,bool test=false) {
+        if (mode==Releasing) return tell("正在交还控制");
+        if (mode!=Idle) return stop("再次按下启动键");
+        Scene s{};
+        if (auto reason=s.read()) return tell(reason);
+        path=Path::Road;
+        kind=classify(s.model,s.driver);
+        log("PD5 preflight model=%016llX driver=%d count=%d mission=%u vehicle=%s left=%.0f",
+             s.model,int(s.me==s.driver),s.passengers,s.mission,kindName(kind),s.left);
+        log("PD5 controlled=%s atWheel=%d passengers=%d",s.name(),int(s.atWheel()),s.passengers);
+        if (!s.atWheel()) return tell("请让当前操控角色坐在驾驶位");
+        if (!s.model) return tell("无法识别当前载具引用");
+        if (s.left<100.f) return tell(onWater()?"请选择至少 100 米外的水面路点":"请选择至少 100 米外的路点");
+        if (s.mission || manual(true)) return tell("请松开刹车和转向，先停用其他驾驶任务");
+        if (manual()) {
+            // Stay under human control until gas-up. Nothing is issued in this state.
+            mode=Coasting; coastAt=now; driver=s.driver; car=s.car; wp=s.wp;
+            pendingFast=accelerate; pendingTrial=test; return tell("松开油门交给搭档驾驶 · 刹车或转向取消");
+        }
+        if (!freeRoam()) return tell("未确认自由活动，请稍后重试");
+        const auto a=driveview::sample(s.driver,s.car);
+        driveview::report("before",s,a,now);
+        if (!a.playerControlled() && !(a.code==10 && a.manual))
+            return tell(a.code?"本车任务状态无法确认，未启动":"已有车辆任务，未接管");
+        if (active482(s.car) || !sameDriver(s.driver,s.car) || manual()) return tell("驾驶状态变动，未启动");
+        path=originalPath(a.category);
+        kind=classKind(a.category,kind);
+        if (isCycle()) {
+            kind=Kind::Cycle;
+            if (!nativeExists(id::GET_ENTITY_FORWARD_VECTOR)) return tell("缺少车头方向查询，无法试骑");
+            const auto f=invoke<Vector3>(id::GET_ENTITY_FORWARD_VECTOR,s.car);
+            if (!std::isfinite(f.z) || std::hypot(f.x,f.y)<.8f || std::abs(f.z)>.24f)
+                return tell("请在较平缓的路段试骑");
+            previousPitch=f.z; lastStep=lastAttitude=now;
+            bicycleLimit=std::clamp(s.speed+.45f,1.7f,6.f); easing=false;
+            log("PD8 cycle begin pitchZ=%.3f cap=%.2f actual=%.2f",f.z,bicycleLimit,s.speed);
+        } else if (boatTask()) {
+            if (!nativeExists(id::VESSEL_543)) return tell("此版本缺少船只搭档接口");
+            if (kind!=Kind::Boat && kind!=Kind::Water) kind=Kind::Water;
+        }
+        log("PD5 routing class=%u variant=%s",a.category,isCycle()?"cycle-482":boatTask()?"boat-543":classRoute()?"vehicle-mode-2":"road-2-3");
+        if (onWater() || inAirClass()) {
+            const int wet=nativeExists(id::WATER_CONTACT)?invoke<BOOL>(id::WATER_CONTACT,s.car):-1;
+            const bool engine=(kind==Kind::Boat || inAirClass()) && nativeExists(id::START_ENGINE);
+            // As in the reference host for boats and aircraft. No speed/force write.
+            if (engine) invoke<void>(id::START_ENGINE,s.car,TRUE,TRUE,FALSE);
+            log("PD5 vehicleCheck kind=%s wet=%d requestEngine=%d",kindName(kind),wet,int(engine));
+        }
+        motion={}; headingAvailable=boatTask() && nativeExists(id::GET_ENTITY_FORWARD_VECTOR);
+        pairedtrace::reset(); movingSeen=false;
+        player=s.name(); driver=s.driver; car=s.car; wp=s.wp; model=s.model; fast=accelerate; paired=false;
+        closest=s.left; noProgress=0; lastScene=lastLog=now;
+        originalOnly=test; testStep=test?1u:0u; padHeld=r1=shot=false; lastPad=now;
+        send(true);
+        char message[160]{};
+        snprintf(message,sizeof message,"%s主驾 · %s · 乘客 %d · %s",player,kindName(kind),s.passengers,test?"试驾将自动加速、普通、加速":"正在核对车辆任务");
+        tell(message);
+    }
+    void change() {
+        if (mode!=Driving) return tell("请先启动并等待任务核对");
+        testStep=0; originalOnly=false; requested=true;
+    }
+    U snapshotAt{};
+    const char* lastObserveError{};
+    void observe() {
+        if (!watching || now<due) return;
+        due=now+2200;
+        Scene s{};
+        auto err=s.read(true);
+        if (!err && (!s.pair() || !live(s.driver))) err="等待搭档驾驶";
+        if (err) {
+            if (!lastObserveError || std::strcmp(lastObserveError,err)) {
+                log("PD6 observing %s",err);
+                if (paired) tell("观察已暂停");
+            }
+            pairedtrace::reset(); lastObserveError=err; paired=false; return;
+        }
+        lastObserveError=nullptr;
+        if (!paired) {
+            log("PD3 pair passengerSlot=%d driver=other model=%016llX deck=%d",s.passengerSlot,s.model,int(s.deck));
+            tell(s.deck?"已识别甲板 · 只读观察搭档":"已识别乘客 · 只读观察搭档");
+        }
+        if (!paired) { snapshotAt=0; motion={}; }
+        paired=true; due=now+4300;
+        if (s.deck || classify(s.model,s.driver)==Kind::Boat) {
+            due=now+720;
+            const bool event=pairedtrace::drain(s);
+            if (s.left>20.f && nativeExists(id::GET_ENTITY_FORWARD_VECTOR)) motion.update(s,now);
+            if (now<snapshotAt && !event) return;
+            snapshotAt=now+4800;
+        } else pairedtrace::reset();
+        auto a=driveview::sample(s.driver,s.car);
+        driveview::report("pair",s,a,now);
+    }
+    void pad() {
+        KeroPadStateV1 s{}; s.size=sizeof s;
+        if (api->pad_state(ctx(),&s)!=KEROSENE_OK || !s.connected) { padHeld=false; return; }
+        const bool fire=((s.buttons|s.pressed)&KEROSENE_PAD_RB)!=0;
+        if (fire && !r1) log("PD5 R1 held during mode=%d",int(mode));
+        if (fire) lastR1=now;
+        r1=fire;
+        const bool held=(s.buttons&KEROSENE_PAD_RIGHT) && ((s.buttons|s.pressed)&KEROSENE_PAD_X);
+        if (held && !padHeld && mode==Driving && now-lastPad>600 &&
+            !(api->get_state(ctx())&KEROSENE_STATE_MENU_OPEN)) { lastPad=now; change(); }
+        padHeld=held;
+    }
+    // A confirmed drive-by can end 482 several seconds after the shot.
+    // Never resume after manual control, route deletion, substitution, or a different task.
+    bool resumeAfterShot(const Scene& s) {
+        if (!recoveryArmed || now-lastShot>10000 || s.mission!=0 || s.left<65.f ||
+            s.driver!=driver || s.me!=driver || s.car!=car || dist(s.wp,wp)>3.f ||
+            manual() || (api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE)) return false;
+        auto cur=driveview::sample(driver,car);
+        if (!cur.playerControlled() || !sameDriver(driver,car) || active482(car) || manual()) return false;
+        if (now-lastRecovery>=20000) recoveries=0;
+        if (recoveries>=2 || (lastRecovery && now-lastRecovery<1800)) return false;
+        ++recoveries; lastRecovery=now; recoveryArmed=false;
+        log("PD5 resumeAfterShot age=%u vehicle=%s previousType=%u retry=%u",now-lastShot,kindName(kind),cur.type(),recoveries);
+        send(true); return true;
     }
     void tick(double dt) {
         if (!std::isfinite(dt) || dt<0) dt=0;
         now+=U(std::clamp(dt*1000.+.5,1.,1000.));
-        observer.clock.store(now);
-        if (mode==Idle) { tryAuto(); return; }
-        Batch b{};
-        if (!observer.take(b)) return stop("监听丢帧，已停止本轮",false);
-        if (moving() && b.n) { trace(b.data[0],"external",0); return stop("游戏脚本已介入，停止复用",false); }
-        if (dt>1.0) return stop("游戏长时间暂停，已停止");
-        // getFlowState is a heap scan (238-277 ms on the target). No periodic
-        // heap walks during observation. During replay prioritize takeover and
-        // ownership checks, then refresh the story guard infrequently.
-        if (moving() && manual()) return stop("已手动接管");
-        if (moving() && now-checked>=15000) {
-            checked=now;
-            if (!freeRoam()) return stop("已离开自由活动或剧情状态不可读");
+        if (mode==Idle) {
+            if (watching) pairedtrace::frame.fetch_add(1,std::memory_order_relaxed);
+            return observe();
         }
-        Scene s;
-        if (const char* why=s.read(mode==Observing || mode==Auto)) return stop(why);
-        if (mode==Auto) return autoTick(s,b);
-        if (mode==Observing) return observeTick(s,b);
-        if (s.car!=car || s.model!=(learning()?candidate.car:saved.car) || dist(s.wp,wp)>8.f)
-            return stop("车辆或目标已变更，已停止");
-        if (learning()) sample(s,b); else drive(s,b);
-    }
-    void disk(bool save) {
-        if (mode!=Idle) return tell("请先停止当前操作");
-        if (save && !have) return tell("尚无合格的样本");
-        Q model=saved.car;
-        if (!save) {
-            const auto p=invoke<Ped>(id::PLAYER_PED_ID);
-            if (!live(p)) return tell("主角不可用");
-            const auto v=invoke<Vehicle>(id::GET_VEHICLE_PED_IS_USING,p,FALSE);
-            if (!live(v)) return tell("请先坐进采样时的同款车");
-            model=invoke<Q>(id::GET_ENTITY_MODEL,v);
-            if (!roadCar(model)) return tell("非支持车型");
+        if (mode==Coasting) {
+            if (manual(true) || now-coastAt>5000 || !sameDriver(driver,car) ||
+                !invoke<BOOL>(id::IS_WAYPOINT_ACTIVE) || dist(wp,invoke<Vector3>(id::_GET_WAYPOINT_COORDS))>3.f)
+                return stop("取消交接");
+            if (manual()) return;
+            mode=Idle;
+            return start(pendingFast,pendingTrial);
         }
-        if (!profileIO(saved,model,save)) return tell(save?"未保存，已有文件不会覆盖或目录不可写":"没有匹配车型的合格样本");
-        have=true;
-        tell(save?"样本已存入 .\\PartnerDriveData":"同车型的样本已读取，未启动驾驶");
+        if (mode==Releasing) { if (now>=due) confirmRelease(); return; }
+        if (manual()) return stop("驾驶键或手柄接管");
+        if (isCycle()) {
+            if (!sameDriver(driver,car)) return stop("离开骑行位");
+            const auto f=invoke<Vector3>(id::GET_ENTITY_FORWARD_VECTOR,car);
+            const float rise=f.z-previousPitch;
+            const bool lift=!std::isfinite(f.z) || std::abs(f.z)>.29f || (f.z>.105f && rise>.065f);
+            if (now-lastPitchLog>=700 || lift) {
+                lastPitchLog=now;
+                const float actual=invoke<float>(id::GET_ENTITY_SPEED,car);
+                log("PD8 cycle z=%.3f rise=%.3f lift=%d actual=%.2f target=%.2f", f.z,rise,int(lift),actual,issued.speed);
+            }
+            if (now-lastAttitude>=240) { previousPitch=f.z; lastAttitude=now; }
+            if (lift) {
+                tell("车头抬起或坡度过大，请接管");
+                return stop("自行车俯仰保护");
+            }
+        }
+        pad();
+        // Read-only input and shooting state. Never issue weapon or firing commands.
+        if (fireQuery && invoke<Ped>(id::PLAYER_PED_ID)==driver && live(driver)) {
+            bool firing=invoke<BOOL>(id::IS_PED_SHOOTING,driver)!=0;
+            if (firing) { lastShot=now; recoveryArmed=true; }
+            if (firing && !shot && sameDriver(driver,car)) {
+                log("PD5 shooting=1 R1=%d driveby=%d has482=%d state=%d actual=%.2f sinceR1=%u",
+                    int(r1),driveByQuery?invoke<BOOL>(id::IS_PED_DOING_DRIVEBY,driver):-1,int(active482(car)),
+                    state482(car),invoke<float>(id::GET_ENTITY_SPEED,car),lastR1?now-lastR1:0u);
+            }
+            shot=firing;
+        }
+        const bool automatic=mode==Driving && testStep && now>=actAt;
+        const bool update=mode==Driving && !originalOnly && dirty && now>=editAt;
+        const bool ramp=isCycle() && mode==Driving && !requested && !automatic && !update &&
+            now-lastStep>=1400 && issued.speed+.02f<bicycleTarget(fast);
+        const bool changing=automatic || requested || update;
+        if (now<due && now-lastScene<175 && !changing) return;
+        Scene s{};
+        if (const char* msg=s.read(false,true)) return stop(msg);
+        if (s.me!=driver || s.driver!=driver || s.car!=car || s.model!=model)
+            return stop("车辆或司机改变");
+        const auto delta=std::min(now-lastScene,500u); lastScene=now;
+        const auto moved=dist(s.wp,wp);
+        if (s.left<closest-(boatTask()?8.f:15.f)) { closest=s.left; noProgress=0; }
+        else if (boatTask() || isCycle() || s.speed>3.f) noProgress+=delta;
+        if (moved>3.f) {
+            if (!stillOurs()) return stop("原任务已离开，未改道");
+            wp=s.wp; closest=s.left; noProgress=0; motion={}; stuckSince=0;
+            log("PD5 reroute shift=%.1f remaining=%.1f fast=%d",moved,s.left,int(fast));
+            send(true); return tell("已更新路点，正在核对");
+        }
+        if (headingAvailable) motion.update(s,now);
+        if (s.speed>2.f && !movingSeen && mode==Driving) {
+            movingSeen=true;
+            log("PD5 motion kind=%s speed=%.2f remaining=%.1f baselineConfirmed=%d",kindName(kind),s.speed,s.left,int(boatTask() || active482(car)));
+        }
+        if (s.speed>=0.8f || (boatTask() && motion.maneuver(now))) stuckSince=0;
+        else if (!stuckSince) stuckSince=now;
+        else if (now-stuckSince>(onWater() || inAirClass()?12000u:kind==Kind::Road?90000u:45000u)) {
+            tell("原版任务未推动载具，正在交还控制"); return stop("原版任务未推动载具");
+        }
+        const U maxWait=boatTask()?(motion.maneuver(now)?90000u:45000u):inAirClass()?20000u:60000u;
+        if (noProgress>maxWait || (closest<50.f && s.left>closest+30.f))
+            return stop("路线长时间无进展或已过终点");
+        if (now<due && !changing && !ramp) return;
+        driveview::Snapshot a{};
+        if (boatTask() || mode==Checking) a=driveview::sample(driver,car);
+        const auto has=boatTask()?owns(a):active482(car);
+        const auto state=boatTask()?0:state482(car);
+        if (mode==Checking) {
+            driveview::report("verify",s,a,now);
+            if (boatTask()) log("PD6 checked has543=%d type=%u",int(has),a.type());
+            else log("PD5 checked has482=%d nativeState=%d",int(has),state);
+            const bool matches=boatTask()?a.boatMatches(issued,wp):a.matches(issued);
+            if (!matches || !has || state!=issued.mode) {
+                due=now+500;
+                if (now-verifyAt>=3000) { tell("未确认原版搭档任务，结束尝试"); return stop("本车任务与原版不匹配"); }
+                return;
+            }
+            mode=Driving;
+            if (!easing) actAt=now+6000;
+            const bool silent=easing; easing=false;
+            const bool complete=testStep==3;
+            if (complete) { testStep=0; dirty=false; }
+            log("PD5 match fast=%d custom=%d test=%u complete=%d type=%u actual=%.2f remaining=%.0f",int(fast),int(overridden),testStep,int(complete),a.type(),s.speed,s.left);
+            char msg[200]{};
+            snprintf(msg,sizeof msg,"%s%s档 · %s目标 %.0f km/h · 任务已核对",
+                complete?"试驾完成，保持":testStep?"试驾中 · ":"",fast?(boatTask()?"船只加速":classRoute()?"模式 2 加速适配":"加速"):(boatTask()?"船只普通":"普通"),
+                overridden?"自定义":"原版",issued.speed*3.6f);
+            if (isCycle()) {
+                snprintf(msg,sizeof msg,"自行车 · %s档 · 渐进目标 %.1f km/h",fast?"加速":"普通",bicycleTarget(fast)*3.6f);
+            }
+            if (!silent) tell(msg);
+        } else if (!has || state!=issued.mode) {
+            if (boatTask()) log("PD6 changed type=%u read=%d mission=%u",a.type(),a.code,s.mission);
+            else log("PD5 changed has482=%d nativeState=%d mission=%u",int(has),state,s.mission);
+            if (!has && resumeAfterShot(s)) return;
+            if (++checks<3) { due=now+250; return; }
+            return stop("原车辆任务改变");
+        } else if (ramp && !changing) {
+            lastStep=now;
+            if (s.speed>=issued.speed*.65f && previousPitch<.095f) {
+                bicycleLimit=std::min(bicycleTarget(fast),issued.speed+1.1f);
+                easing=true; send(false); return;
+            }
+        } else if (changing) {
+            if (automatic) ++testStep;
+            if (automatic || requested) fast=!fast;
+            if (isCycle()) {
+                bicycleLimit=std::max(1.7f,std::min({bicycleTarget(fast),issued.speed+1.f,s.speed+.75f}));
+                lastStep=now;
+            }
+            const auto x=desired(fast);
+            if (x.flags!=issued.flags || x.bits()!=issued.bits()) { send(false); return; }
+            if (automatic) {
+                actAt=now+6000;
+                if (testStep==3) testStep=0;
+            }
+            requested=dirty=false; overridden=custom && !originalOnly;
+        }
+        if (now-lastLog>=3500) {
+            lastLog=now;
+            if (boatTask()) log("PD6 driving type=%u actual=%.2f remaining=%.1f n=%d",a.type(),s.speed,s.left,s.passengers);
+            else log("PD5 driving state=%d actual=%.2f remaining=%.1f waypoint=1 n=%d",state,s.speed,s.left,s.passengers);
+        }
+        checks=0; due=now+(boatTask()?3800u:recoveryArmed && now-lastShot<10000?180u:750u);
     }
 };
 } // namespace pd

@@ -32,6 +32,43 @@ MOCK_API BOOL memRead(const void* address,void* out,size_t size) {
         std::memcpy(out,&value,size); return 1;
     };
     switch (reinterpret_cast<Q>(address)) {
+    case img+0x4a0186a: return code({0x0d,0x1f,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x3d67687: return code({0x8a,0x8e,0xfa,0,0,0,0xe8,0x5e,0x0d,0xc9,0});
+    case img+0x49f83f7: return code({0x80,0xf9,0x0e,0x0f,0x87,0xab,3,0,0,0x0f,0xb6,0xc1});
+    case img+0x49f8403: return code({0x48,0x8d,0x15,0xca,0x7a,0xd7,1,0x48,0x63,4,0x82,0x48,1,0xd0,0xff,0xe0});
+    case vobj+0xfa: return scalar(uint8_t(w.category>=0?w.category:(w.bike || w.model==301?7:0)));
+    case img+0x676fed4: return scalar(int32_t(-30898349));
+    case img+0x676fed8: return scalar(int32_t(-30898086));
+    case img+0x676fedc: return scalar(int32_t(-30898349));
+    case img+0x676fee0: return scalar(int32_t(-30898216));
+    case img+0x676fee4: return scalar(int32_t(0));
+    case img+0x676fee8: return scalar(int32_t(-30898482));
+    case img+0x676feec: return scalar(int32_t(-30898482));
+    case img+0x676fef0: return scalar(int32_t(-30898615));
+    case img+0x676fef4: return scalar(int32_t(-30898615));
+    case img+0x676fef8: return scalar(int32_t(-30898881));
+    case img+0x676fefc: return scalar(int32_t(-30898881));
+    case img+0x676ff00: return scalar(int32_t(-30898881));
+    case img+0x676ff04: return scalar(int32_t(-30898748));
+    case img+0x676ff08: return scalar(int32_t(-30898748));
+    case img+0x676ff0c: return scalar(int32_t(-30898748));
+    case img+0x49f848e: return code({0xe8,221,5,0,0});
+    case img+0x49f8aa9: return code({0x0d,38,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x49f8513: return code({0xe8,56,6,0,0});
+    case img+0x49f8b89: return code({0x0d,41,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x49f8598: return code({0xe8,67,5,0,0});
+    case img+0x49f8b0d: return code({0x0d,37,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x49f861d: return code({0xe8,222,3,0,0});
+    case img+0x49f8a2d: return code({0x0d,40,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x49f86a2: return code({0xe8,25,1,0,0});
+    case img+0x49f87f9: return code({0x0d,36,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x49f8727: return code({0xe8,4,1,0,0});
+    case img+0x49f890b: return code({0x0d,42,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x49f87a1: return code({0xe8,202,1,0,0});
+    case img+0x49f89bc: return code({0x0d,39,2,0,0,0x89,0x86,0xd0,0,0,0});
+    case img+0x44c8f0e: return code({0xe8,0x7d,0x23,1,0});
+    case img+0x44db482: return code({0xba,0xe2,1,0,0});
+    case img+0x4a0baf1: return code({0x0d,0xe2,1,0,0});
     case img+0x4dd7540: return code({0x89,0xc8,0x25,0,0,0x3e,0,0x3d,0,0,6,0});
     case img+0x4dd7562: return code({0x83,0xc1,0x47,0x0f,0xb7,0x04,0x48});
     case img+0x44eef8e: return code({0x48,0x8b,0x80,0x98,0x08,0,0});
@@ -57,11 +94,15 @@ MOCK_API BOOL memRead(const void* address,void* out,size_t size) {
     case pc+0x10: return scalar(uint8_t(32));
     case pc+0x898: return scalar(vobj);
     case vc+0x78: return scalar(tree);
-    case tree+0x10: return scalar(int(w.view==4?-1:2));
+    case tree+0x10: return scalar(int(w.view==4 || !w.taskKind?-1:2));
     case tree+0x30: return scalar(task);
-    case task+0xd0: return scalar(U(0x1234));
-    case task+0x140: return scalar(U(0x804040));
-    case task+0x1d4: return scalar(23.25f);
+    case task+0xd0: return scalar(w.taskKind);
+    case task+0x15c: return scalar(15.f);
+    case task+0x260: return scalar(uint8_t(4));
+    case task+0x210: return scalar(w.destination);
+    case task+0x140: return scalar(w.style);
+    case task+0x250: case task+0x254: return scalar(w.state);
+    case task+0x1d4: return scalar(w.speed);
     default: ++w.unexpected; return 0;
     }
 }
@@ -70,15 +111,18 @@ MOCK_API U getGameVersion() { return w.game; }
 MOCK_API U getHookVersion() { return w.hookv; }
 MOCK_API bool gameStoryKnown() { return w.story; }
 MOCK_API BOOL getFlowState(int* out) { ++w.flowCalls; out[0]=1; out[1]=w.free; out[2]=0; out[3]=1; return w.readFlow; }
-MOCK_API BOOL nativeExists(Q i) { return i!=w.unavailable; }
-MOCK_API BOOL nativeWatch(Q idValue, W cb) {
-    if (w.badWatch==idValue) return 0;
-    for (size_t i=0; i<std::size(id::observed); ++i) if (id::observed[i].value==idValue) {
-        w.watchers[i]=cb; ++w.watches; return 1;
-    }
-    ++w.unexpected;
-    return 0;
+using Watcher = void (*)(Q,const Q*,int,const Q*);
+static Watcher vw{};
+MOCK_API BOOL nativeWatch(Q nativeId,Watcher callback) {
+    if (nativeId!=id::VESSEL_543) return TRUE;
+    ++w.watches; vw=callback; return TRUE;
 }
+MOCK_API void test_vessel_event(bool same) {
+    if (!vw) std::abort();
+    Q args[10]={w.driver.a,w.driver.b,w.car.a,w.car.b+Q(!same),0,0,w.speed,w.style,std::bit_cast<U>(15.f),4};
+    std::memcpy(args+4,&w.wp,sizeof w.wp); vw(id::VESSEL_543,args,10,nullptr);
+}
+MOCK_API BOOL nativeExists(Q i) { return i!=w.unavailable; }
 MOCK_API void nativeInit(Q i) { w.request={}; w.request.id=i; }
 MOCK_API void nativePush64(Q a) {
     auto& r=w.request;
@@ -97,12 +141,29 @@ MOCK_API Q* nativeCall() {
     };
     Entity p{a[0],a[1]};
     using namespace id;
+    if (w.catalogMask && a[0]==w.model) {
+        for (const auto probe : {MODEL_CLASS0,MODEL_CLASS1,MODEL_CLASS2,MODEL_CLASS5,
+             MODEL_TWO_WHEEL,MODEL_CYCLE,IS_THIS_MODEL_A_BOAT,IS_THIS_MODEL_A_TRAIN}) {
+            if (probe!=r.id) continue;
+            const U mask=probe==MODEL_CLASS0?1:probe==MODEL_CLASS1?2:probe==MODEL_CLASS2?4:
+                probe==MODEL_CLASS5?8:probe==MODEL_TWO_WHEEL?16:probe==MODEL_CYCLE?32:
+                probe==IS_THIS_MODEL_A_BOAT?64:128;
+            require(1); return result(int((mask&w.catalogMask)!=0));
+        }
+    }
     switch (r.id) {
     case PLAYER_PED_ID: require(0); return result(w.me);
     case DOES_ENTITY_EXIST: require(2); return result(int(p.valid()));
     case IS_ENTITY_DEAD: require(2); return result(int(p==w.me && w.dead));
     case IS_PED_DEAD_OR_DYING: require(3); return result(int(w.dead));
-    case GET_VEHICLE_PED_IS_USING: require(3); return result(w.car);
+    case GET_VEHICLE_PED_IS_USING: require(3); return result(w.unseated && p==w.me ? Vehicle{}:w.car);
+    case IS_PED_ON_SPECIFIC_VEHICLE: case IS_ENTITY_ATTACHED_TO_ENTITY: case IS_ENTITY_TOUCHING_ENTITY: {
+        require(4); Entity v{a[2],a[3]};
+        if (p!=w.me || v!=w.car) std::abort();
+        return result(int(r.id==IS_PED_ON_SPECIFIC_VEHICLE?w.onDeck:
+            r.id==IS_ENTITY_ATTACHED_TO_ENTITY?w.attached:w.touching));
+    }
+    case IS_PED_ON_VEHICLE: require(3); return result(int(w.standing));
     case GET_PED_IN_VEHICLE_SEAT: require(3); return result(U(a[2])==0xffffffffU?w.driver:
          U(a[2])==U(w.passengerSeat)?w.front:Ped{});
     case GET_VEHICLE_NUMBER_OF_PASSENGERS: require(2); return result(w.count);
@@ -112,15 +173,47 @@ MOCK_API Q* nativeCall() {
     case GET_PLAYER_INDEX: require(0); return result(0);
     case GET_PLAYER_WANTED_LEVEL: require(2); if (p!=w.me) std::abort(); return result(w.wanted);
     case GET_ENTITY_COORDS: require(3); return result(w.at);
-    case GET_ENTITY_SPEED: require(2); return result(14.f);
+    case GET_ENTITY_FORWARD_VECTOR: require(2); if(p!=w.car) std::abort(); return result(w.forward);
+    case GET_ENTITY_SPEED: require(2); return result(w.actual);
     case IS_WAYPOINT_ACTIVE: require(0); return result(int(w.active));
     case _GET_WAYPOINT_COORDS: require(0); return result(w.wp);
     case GET_ACTIVE_VEHICLE_MISSION_TYPE: require(2); return result(w.mission);
-    case TASK_VEHICLE_DRIVE_WANDER: require(7); if (w.react) w.mission=route; break;
-    case SET_DRIVE_TASK_DRIVING_STYLE:
-    case SET_DRIVE_TASK_MAX_CRUISE_SPEED:
-    case SET_DRIVE_TASK_CRUISE_SPEED: require(3); break;
-    case CLEAR_PED_TASKS: require(4); w.mission=0; break;
+    case WATER_CONTACT: require(2); return result(1);
+    case START_ENGINE: require(5);
+        if (p!=w.car || !a[2] || !a[3] || a[4]) std::abort();
+        ++w.engines; return result(0);
+    case MODEL_VALID: case MODEL_VEHICLE: require(1); return result(int(a[0]!=0));
+    case MODEL_SEATS: require(1); return result(2);
+    case MODEL_CLASS0: require(1); return result(int(a[0]<301 || a[0]>305));
+    case MODEL_CLASS1: case MODEL_CLASS2: case MODEL_CLASS5: require(1); return result(0);
+    case MODEL_TWO_WHEEL: require(1); return result(int(a[0]==301 || a[0]==304 || (w.bike && a[0]==w.model)));
+    case MODEL_CYCLE: require(1); return result(int(a[0]==304));
+    case IS_THIS_MODEL_A_TRAIN: require(1); return result(int(a[0]==305));
+    case IS_THIS_MODEL_A_BOAT: require(1);
+        return result(int(a[0]==302 || a[0]==303 || (w.boat && a[0]==w.model)));
+    case IS_PED_ON_ANY_BIKE: require(2); if (p!=w.driver) std::abort(); return result(int(w.bike));
+    case IS_PED_SHOOTING: case IS_PED_DOING_DRIVEBY: require(2); if (p!=w.me) std::abort(); return result(int(w.firing));
+    case HAS_482: require(2); if (p!=w.car) std::abort(); return result(int((w.taskKind&2047)==482));
+    case STATE_482: require(2); if (p!=w.car) std::abort(); return result(w.state);
+    case VESSEL_543: {
+        require(10); Vector3 wp{}; std::memcpy(&wp,a+4,sizeof wp); Entity boat{a[2],a[3]};
+        if (p!=w.driver || p!=w.me || boat!=w.car || !w.active || w.category<9 || w.category>11 ||
+            wp.x!=w.wp.x || wp.y!=w.wp.y || wp.z!=w.wp.z || a[7]!=0x00800000 ||
+            U(a[8])!=std::bit_cast<U>(15.f) || a[9]!=4) std::abort();
+        if (w.react) { w.taskKind=0x0018021f; w.style=U(a[7]); w.speed=U(a[6]); w.destination=wp; }
+        break;
+    }
+    case VEHICLE_482: {
+        require(7); Vector3 wp{}; std::memcpy(&wp,a+3,sizeof wp);
+        if (p!=w.car || w.driver!=w.me || !w.active || wp.x!=w.wp.x || wp.y!=w.wp.y || wp.z!=w.wp.z ||
+            (a[2]!=2 && a[2]!=3) || (a[6]!=0x04199003 && a[6]!=0x44180014) || (a[2]==3 && a[6]!=0x44180014)) std::abort();
+        if (w.react) { w.taskKind=0x040c01e2; w.style=U(a[6]); w.speed=U(a[5]); w.state=U(a[2]); }
+        break;
+    }
+    case CLEAR_VEHICLE: require(2);
+        if (p!=w.car || w.driver!=w.me || ((w.taskKind&2047)!=482 && (w.taskKind&2047)!=543)) std::abort();
+        if (!w.preventRelease) { constexpr U factory[]={548,551,548,554,0,552,552,549,549,550,550,550,553,553,553};
+            w.taskKind=w.category>=0 && w.category<15 ? factory[w.category] : (w.bike || w.model==301)?549:548; w.mission=w.style=w.speed=w.state=0; } break;
     default: ++w.unexpected; std::abort();
     }
     if (w.n>=96) std::abort();

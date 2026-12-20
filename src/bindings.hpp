@@ -21,29 +21,35 @@ inline constexpr uint64_t GET_ENTITY_COORDS = 0x6C660BB25792A0F9ULL;
 inline constexpr uint64_t GET_ACTIVE_VEHICLE_MISSION_TYPE = 0x1A12B354ACB51459ULL;
 inline constexpr uint64_t GET_PLAYER_INDEX = 0x26A8372BB81C7A4FULL;
 inline constexpr uint64_t GET_PLAYER_WANTED_LEVEL = 0xF6740262543ACD06ULL;
-inline constexpr uint64_t CLEAR_PED_TASKS = 0xE9500D321E10C3EDULL;
+inline constexpr uint64_t GET_ENTITY_FORWARD_VECTOR = 0xA44F6468DBED263FULL;
 inline constexpr uint64_t GET_ENTITY_SPEED = 0x5ACC207E04945AEFULL;
-inline constexpr uint64_t TASK_VEHICLE_DRIVE_WANDER = 0x62CC82FFB7FEBD6AULL;
-inline constexpr uint64_t SET_DRIVE_TASK_DRIVING_STYLE = 0x827750982531E41CULL;
-inline constexpr uint64_t SET_DRIVE_TASK_CRUISE_SPEED = 0x82CE26F7A3647B42ULL;
-inline constexpr uint64_t SET_DRIVE_TASK_MAX_CRUISE_SPEED = 0x460F48B9BFB5A556ULL;
-inline constexpr uint64_t SET_DRIVER_ABILITY = 0xFBD03A3C4E6A0057ULL;
-inline constexpr uint64_t SET_DRIVER_AGGRESSIVENESS = 0x35EFB1C358CE09F7ULL;
-inline constexpr uint64_t SET_DRIVER_RACING_MODIFIER = 0xF15B4D68212A50A5ULL;
-inline constexpr uint64_t TASK_VEHICLE_DRIVE_TO_COORD = 0x9A6288581D5D55D0ULL;
-inline constexpr uint64_t TASK_VEHICLE_DRIVE_TO_DESTINATION = 0xEBCABA7C80DBE5F2ULL;
-inline constexpr uint64_t TASK_VEHICLE_DRIVE_STRAIGHT_TO_POINT = 0x69A0F5D6F7600D04ULL;
-inline constexpr uint64_t TASK_VEHICLE_MISSION = 0x10C943219A6BD81FULL;
-inline constexpr uint64_t TASK_VEHICLE_MISSION_COORS_TARGET = 0x88CE073C0F50DF55ULL;
-inline constexpr uint64_t TASK_VEHICLE_MISSION_PED_TARGET = 0x0EA29A856BABAD72ULL;
-inline constexpr uint64_t TASK_VEHICLE_CHASE = 0xFC9C4CACC3F7571CULL;
-inline constexpr uint64_t TASK_VEHICLE_ESCORT = 0xA0CFDBFFF0591B48ULL;
-inline constexpr uint64_t TASK_VEHICLE_FOLLOW = 0xF9D91C4903ABA560ULL;
-inline constexpr uint64_t TASK_VEHICLE_TEMP_ACTION = 0x4CC61ED63BD62311ULL;
-inline constexpr uint64_t _TASK_VEHICLE_DRIVE_TO_COORD_2 = 0x04EFA25D0FEF70FEULL;
-inline constexpr uint64_t _TASK_VEHICLE_DRIVE_TO_DESTINATION_2 = 0x2C331D45C6EF8C46ULL;
-inline constexpr uint64_t _TASK_VEHICLE_DRIVE_TO_POINT_2 = 0xE17418369ADB5767ULL;
-inline constexpr uint64_t CLEAR_PED_TASKS_IMMEDIATELY = 0x834CDF67555CB075ULL;
+// Provisional names below, mapped on build 1794606036, not official SDK names.
+inline constexpr uint64_t VESSEL_543 = 0xB885A724498124A9ULL;
+inline constexpr uint64_t VEHICLE_482 = 0xB79C24D385DE0363ULL;
+inline constexpr uint64_t HAS_482 = 0xBCC93DCE29E0A883ULL;
+inline constexpr uint64_t STATE_482 = 0xC6FC12853E50A12CULL;
+inline constexpr uint64_t CLEAR_VEHICLE = 0x7283AAD6EBE439B3ULL;
+inline constexpr uint64_t IS_PED_SHOOTING = 0x32F80E5ECB9E97D7ULL;
+inline constexpr uint64_t IS_PED_DOING_DRIVEBY = 0xE4070D404D3F7933ULL;
+inline constexpr uint64_t IS_THIS_MODEL_A_BOAT = 0xA48BC4EA86630383ULL;
+inline constexpr uint64_t IS_PED_ON_ANY_BIKE = 0x94C74948338D2A83ULL;
+inline constexpr uint64_t WATER_CONTACT = 0x53BB98DC221A3EDAULL;
+inline constexpr uint64_t START_ENGINE = 0x3465D18749B305EBULL;
+inline constexpr uint64_t IS_PED_ON_SPECIFIC_VEHICLE = 0xA650C44D13A0991BULL;
+inline constexpr uint64_t IS_ENTITY_ATTACHED_TO_ENTITY = 0x6B68FAC1EAB5C3ADULL;
+inline constexpr uint64_t IS_ENTITY_TOUCHING_ENTITY = 0xB3C37BDC65DCFB59ULL;
+inline constexpr uint64_t IS_PED_ON_VEHICLE = 0x8671A054988DD514ULL;
+// Vehicle model queries, see catalog.hpp. MODEL_* predicate labels are local.
+inline constexpr uint64_t MODEL_VALID = 0xF848F103C6D37271ULL;
+inline constexpr uint64_t MODEL_VEHICLE = 0xD21824F5CAB09D98ULL;
+inline constexpr uint64_t MODEL_SEATS = 0x00C5E83C65A878C9ULL;
+inline constexpr uint64_t IS_THIS_MODEL_A_TRAIN = 0x3E120E8B03F73707ULL;
+inline constexpr uint64_t MODEL_CLASS0 = 0x53852E42645E00E9ULL;
+inline constexpr uint64_t MODEL_CLASS1 = 0x535078529427C5E3ULL;
+inline constexpr uint64_t MODEL_CLASS2 = 0xEAFCEB0E8164EABFULL;
+inline constexpr uint64_t MODEL_CLASS5 = 0x6241EB3F464A92E9ULL;
+inline constexpr uint64_t MODEL_TWO_WHEEL = 0xDEDA33888CCE42E0ULL;
+inline constexpr uint64_t MODEL_CYCLE = 0xD7CA5AE9D45F5198ULL;
 struct Binding { uint64_t value; const char* name; };
 inline constexpr Binding required[] = {
     {PLAYER_PED_ID, "PLAYER_PED_ID"},
@@ -62,62 +68,14 @@ inline constexpr Binding required[] = {
     {GET_ACTIVE_VEHICLE_MISSION_TYPE, "GET_ACTIVE_VEHICLE_MISSION_TYPE"},
     {GET_PLAYER_INDEX, "GET_PLAYER_INDEX"},
     {GET_PLAYER_WANTED_LEVEL, "GET_PLAYER_WANTED_LEVEL"},
-    {CLEAR_PED_TASKS, "CLEAR_PED_TASKS"},
     {GET_ENTITY_SPEED, "GET_ENTITY_SPEED"},
-};
-// First four are the only recordable instructions. Others detect contamination.
-inline constexpr Binding observed[] = {
-    {TASK_VEHICLE_DRIVE_WANDER, "TASK_VEHICLE_DRIVE_WANDER"},
-    {SET_DRIVE_TASK_DRIVING_STYLE, "SET_DRIVE_TASK_DRIVING_STYLE"},
-    {SET_DRIVE_TASK_CRUISE_SPEED, "SET_DRIVE_TASK_CRUISE_SPEED"},
-    {SET_DRIVE_TASK_MAX_CRUISE_SPEED, "SET_DRIVE_TASK_MAX_CRUISE_SPEED"},
-    {SET_DRIVER_ABILITY, "SET_DRIVER_ABILITY"},
-    {SET_DRIVER_AGGRESSIVENESS, "SET_DRIVER_AGGRESSIVENESS"},
-    {SET_DRIVER_RACING_MODIFIER, "SET_DRIVER_RACING_MODIFIER"},
-    {TASK_VEHICLE_DRIVE_TO_COORD, "TASK_VEHICLE_DRIVE_TO_COORD"},
-    {TASK_VEHICLE_DRIVE_TO_DESTINATION, "TASK_VEHICLE_DRIVE_TO_DESTINATION"},
-    {TASK_VEHICLE_DRIVE_STRAIGHT_TO_POINT, "TASK_VEHICLE_DRIVE_STRAIGHT_TO_POINT"},
-    {TASK_VEHICLE_MISSION, "TASK_VEHICLE_MISSION"},
-    {TASK_VEHICLE_MISSION_COORS_TARGET, "TASK_VEHICLE_MISSION_COORS_TARGET"},
-    {TASK_VEHICLE_MISSION_PED_TARGET, "TASK_VEHICLE_MISSION_PED_TARGET"},
-    {TASK_VEHICLE_CHASE, "TASK_VEHICLE_CHASE"},
-    {TASK_VEHICLE_ESCORT, "TASK_VEHICLE_ESCORT"},
-    {TASK_VEHICLE_FOLLOW, "TASK_VEHICLE_FOLLOW"},
-    {TASK_VEHICLE_TEMP_ACTION, "TASK_VEHICLE_TEMP_ACTION"},
-    {_TASK_VEHICLE_DRIVE_TO_COORD_2, "_TASK_VEHICLE_DRIVE_TO_COORD_2"},
-    {_TASK_VEHICLE_DRIVE_TO_DESTINATION_2, "_TASK_VEHICLE_DRIVE_TO_DESTINATION_2"},
-    {_TASK_VEHICLE_DRIVE_TO_POINT_2, "_TASK_VEHICLE_DRIVE_TO_POINT_2"},
-    {CLEAR_PED_TASKS, "CLEAR_PED_TASKS"},
-    {CLEAR_PED_TASKS_IMMEDIATELY, "CLEAR_PED_TASKS_IMMEDIATELY"},
+    {VEHICLE_482,"VEHICLE_482"}, {CLEAR_VEHICLE,"CLEAR_VEHICLE"},
+    {HAS_482, "HAS_482"}, {STATE_482, "STATE_482"},
 };
 } // namespace id
 
-// Passenger cars from Kerosene data/vehicles.txt (MIT). Filter out mixed categories.
+// Model-name exceptions only avoid asking the game to start propulsion on a
+// float, kayak or other non-powered craft. Names never authorize a task.
 namespace cars {
-inline constexpr const char* names[] = {
-    "emerus", "furia", "tempesta", "thrax", "vitello", "zorrusso", "banshee",
-    "carbonizzare", "comet7", "cometretro", "coquette", "coquette4", "elegy", "growler",
-    "italirsx", "jugular", "neon", "cheetah2", "coquette2", "devanity", "impaler6",
-    "infernus2", "lasso", "mambagt", "manana", "parkland", "sentinelclassic2", "stanier55",
-    "sungrazer", "woodland", "wymankitcar", "buccaneer", "chino", "deviant", "dominator",
-    "dominator9", "dominatorclassic", "gauntlet4", "gauntlet5", "phoenix", "ruiner", "stallion",
-    "transgressor", "tulip", "tulip2", "vamos", "akane", "animus", "arcturus",
-    "asterope2", "blista2", "bogan", "buffalo", "buffalo6", "chavosxs", "cypher",
-    "dominator7", "drafter", "emperor", "feroci", "fr36", "futo", "greta",
-    "grouse", "hermes", "hustler", "impaler5", "intruder", "jubilee", "lowline",
-    "meritlx", "paragon", "penumbra", "penumbraff", "pmp700", "primo", "raiden",
-    "schafter3", "schafters", "schutzen", "slamvan", "stanier", "stanierg2", "sugoi",
-    "sultan", "tailgater2", "vectre", "vigero3", "vstr", "willard", "windsor2",
-    "zion2", "aleutian", "allander", "astron", "baller2", "baller8", "bison",
-    "bison1800", "bison3800", "bison900", "bobcatxl", "caracara4x4", "cavalcade3", "contender",
-    "crawler", "declasse500", "dorado", "dubsta", "ganado", "granger", "granger3600lx",
-    "gresleyxt", "hellion", "kamacho", "landstalker2", "montagne", "montagnepu", "montagnexl",
-    "picador", "rancher", "rebel", "reblagts", "reclaimer", "reclaimerclassic", "riata",
-    "riataclassic", "sandking_4dr", "sandkingxt", "toros", "walton", "xls", "yosemite",
-    "yosemite1500", "airbus", "boxville", "burrito", "bus2", "bus2_dmg", "bus2_frag",
-    "coach", "journey", "minivan", "moocher", "rentalbus", "rumpo", "shifter",
-    "shuttle", "speedo", "spritz", "taco", "trotter", "vivanite", "voyager",
-    "youga2", "yougaxl",
-};
-inline constexpr uint64_t special[] = {0x96F79E5E3405B7E9ULL, 0xC5DFEB180225A12AULL};
+inline constexpr const char* otherWater[] = {"inflatableflamingo", "inflatabletowring", "kayak", "flatdeck", "marquis"};
 }
