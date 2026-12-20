@@ -74,22 +74,22 @@ bool setup() {
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.0.0", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.0.1", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶");
-    snprintf(out->version,sizeof out->version,"1.0.0");
+    snprintf(out->version,sizeof out->version,"1.0.1");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {
     using namespace pd;
     if (!table || table->abi_major!=1 || table->abi_minor<3 || !KEROSENE_API_HAS(table,pad_state) ||
         !table->add_link || !table->item_set_saved || !table->register_hotkey || !table->add_hotkey_row ||
-        table->kerosene_major!=0 || table->kerosene_minor!=14 || table->kerosene_patch!=0 ||
-        table->game_build!=build || getGameVersion()!=build || getHookVersion()!=hook || !gameStoryKnown())
+        !supportedPair(table->kerosene_major,table->kerosene_minor,table->kerosene_patch,getHookVersion()) ||
+        table->game_build!=build || getGameVersion()!=build || !gameStoryKnown())
         return KEROSENE_UNSUPPORTED_ABI;
     api=table; c=Controller{}; driveview::symbols={};
     c.fireQuery=nativeExists(id::IS_PED_SHOOTING);

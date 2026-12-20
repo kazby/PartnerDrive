@@ -1,8 +1,16 @@
-# PartnerDrive 1.0.0 依赖与来源
+# PartnerDrive 依赖与来源
 
-本目录的 `src` 实现独立 Kerosene 扩展。`tests` 提供离线模拟宿主。运行实际插件只需要 `PartnerDrive.asi` 和已有的 Kerosene、ViceHook。
+本项目的 `src` 实现独立 Kerosene 扩展，`tests` 提供离线模拟宿主。安装时只需复制 `PartnerDrive.asi`。公开仓库不含游戏文件、存档、宿主程序、个人设置或实机日志。
 
-- [Kerosene v0.14.0-alpha](https://github.com/ACDevkit/Kerosene/tree/v0.14.0-alpha) 的 [扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/include/kerosene_addon.h)、[车型表](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/data/vehicles.txt) 和 [Auto Drive 源码](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/src/autodrive.cpp) 按 [MIT 许可](vendor/LICENSE) 使用。车型表及简体中文名称来自相同版本的 data/vehicles.txt 和 LARP 发行包内的 mods/Kerosene/locales/zh-CN.ini，中文译名由 xuanwoa 提供。参考代码单独放在 `reference`，不参与插件构建。其 Git blob 为 `d8cc5999946976a5478c78eb35e26ac49a849667`。
-- [同一版本附带的 ViceHook SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.0-alpha/sdk/vicehook) 位于 [vendor/sdk/vicehook](vendor/sdk/vicehook)。随附 [MIT 许可](vendor/sdk/vicehook/LICENSE) 及 [第三方说明](vendor/sdk/vicehook/NOTICE.md)。对应 [ViceHook 分支标签](https://github.com/ACDevkit/vicehook/tree/kerosene-vicehook-0.20.0)。
-- [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) 采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。`src/bindings.hpp` 从 [SDK 的 natives.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/sdk/vicehook/inc/natives.h) 提取所需的名称及 64 位标识，并改为常量表。实体按 [SDK 的 types.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/sdk/vicehook/inc/types.h) 以两个单元传递。
-- [ViceHook 的驾驶研究](https://github.com/0x000NULL/vicehook/blob/main/docs/DRIVING.md)、[nativeWatch 实现](https://github.com/ACDevkit/vicehook/blob/kerosene-vicehook-0.20.0/src/trace.cpp) 及 [Kero 的 GPS 改动 #229](https://github.com/ACDevkit/Kerosene/pull/229) 是核对路线、脚本监听与参数的参考资料。
+## 构建和参考文件
+
+- [Kerosene v0.14.1-alpha](https://github.com/ACDevkit/Kerosene/tree/v0.14.1-alpha) 的[扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/include/kerosene_addon.h)按 [MIT 许可](vendor/LICENSE)使用。该接口文件与 v0.14.0-alpha 相同。
+- [参考目录](reference/Kerosene-v0.14.0-alpha) 保留了 Kerosene v0.14.0-alpha 的[车型表](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/data/vehicles.txt)、[Auto Drive 源码](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/src/autodrive.cpp)与简体中文车型名称节选。中文名取自该版 LARP 发行包的 `mods/Kerosene/locales/zh-CN.ini`，感谢 xuanwoa。参考文件按[原项目许可](vendor/LICENSE)保留，未链接到插件。两版 Auto Drive 文件的 Git 对象均为 `d8cc5999946976a5478c78eb35e26ac49a849667`。
+- [ViceHook 0.27.0](https://github.com/ACDevkit/vicehook/tree/kerosene-vicehook-0.27.0) 的头文件和导出表来自 [Kerosene v0.14.1-alpha 附带的 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.1-alpha/sdk/vicehook)，保留了 [MIT 许可](vendor/sdk/vicehook/LICENSE)和[第三方声明](vendor/sdk/vicehook/NOTICE.md)。历史快照使用旧的 [0.20.0 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.0-alpha/sdk/vicehook)。
+- [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) 采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[接口常量表](src/bindings.hpp)从 [SDK 的 natives.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/sdk/vicehook/inc/natives.h) 选取名称和 64 位标识并重排，已在新 SDK 中核对。实体按 [types.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/sdk/vicehook/inc/types.h) 以两个单元传递。
+
+## 驾驶逻辑与测试
+
+- 参考了 Kero [原有驾驶入口](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/src/autodrive.cpp#L216-L253)、[接管](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/src/autodrive.cpp#L306-L334)、[改道](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/src/autodrive.cpp#L476-L492)及 [GPS 改动 #229](https://github.com/ACDevkit/Kerosene/pull/229)。
+- [ViceHook 驾驶研究](https://github.com/0x000NULL/vicehook/blob/main/docs/DRIVING.md)、[脚本接口观察实现](https://github.com/ACDevkit/vicehook/blob/kerosene-vicehook-0.20.0/src/trace.cpp)及[原型索引](https://projects.ethanaldrich.net/vicehook/natives.html)为参数核对提供了参考。项目用 `VEHICLE_482`、`VESSEL_543` 等简称标注尚无公开名称的接口。
+- 驾驶模式、目标速度、风格和车型分派依据故事模式实测。见[核验记录](核验记录.md)及[车辆表](载具任务清单.csv)。车型数据来自 Kero 名单与游戏返回的类别和座位数，车型分组和实测状态为本项目整理。
