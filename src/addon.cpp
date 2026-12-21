@@ -76,14 +76,14 @@ bool setup() {
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.2.1", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.2.2", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶");
-    snprintf(out->version,sizeof out->version,"1.2.1");
+    snprintf(out->version,sizeof out->version,"1.2.2");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {

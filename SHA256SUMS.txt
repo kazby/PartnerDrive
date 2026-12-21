@@ -1,2 +1,2 @@
-a7eb5d77ad8d48dada6331e494f1dd6bcdc0d2320a352fc88b0eeadd3d29f245  PartnerDrive.asi
-faec6b44e66515d4393c184014b7a18d156dfb026a9c51a6d72203471a08b821  dist/PartnerDrive-1.2.1.zip
+17da290d4de27b85401729612e5526ccef34b0aac819c03acd4edaa116022c7a  PartnerDrive.asi
+6af36fdf799b2eec04d6ee73e26df95a7e3c9cd5dcd9a1ca86498762d15a449e  dist/PartnerDrive-1.2.2.zip

@@ -12,15 +12,18 @@ namespace pd {
 using U = uint32_t;
 using Q = uint64_t;
 constexpr U build = 1794606036u;
-constexpr U hook = 0x001400u, hook27 = 0x001b00u;
-// Keep the two checked Kerosene distributions distinct. A mismatched DLL
+constexpr U hook = 0x001400u, hook27 = 0x001b00u, hook281 = 0x001c01u;
+// Keep the three checked Kerosene distributions distinct. A mismatched DLL
 // or a new game build must never inherit a previous task layout implicitly.
 constexpr bool supportedPair(U major,U minor,U patch,U vicehook) {
     return major==0 && minor==14 &&
-           ((patch==0 && vicehook==hook) || (patch==1 && vicehook==hook27));
+           ((patch==0 && vicehook==hook) || (patch==1 && vicehook==hook27) ||
+            (patch==2 && vicehook==hook281));
 }
 static_assert(supportedPair(0,14,0,hook) && supportedPair(0,14,1,hook27));
 static_assert(!supportedPair(0,14,0,hook27) && !supportedPair(0,14,1,hook));
+static_assert(supportedPair(0,14,2,hook281) && !supportedPair(0,14,2,hook27) &&
+              !supportedPair(0,14,1,hook281) && !supportedPair(0,14,3,hook281));
 constexpr U taskType = 482u, vesselType=543u;
 enum class Path { Road, Boat, ByClass, Bicycle };
 inline Path originalPath(U cls) {

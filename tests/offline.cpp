@@ -31,6 +31,8 @@ std::string note;
 std::map<std::string,KeroIntFn> items;
 U pageCount{},shortcutRows{},shortcutLinks{},savedCount{},logCalls{},menuState{};
 U pressed{}, testedPatch{};
+constexpr U testedHooks[]={0x001400u,0x001b00u,0x001c01u};
+constexpr const char* testedVersions[]={"0.14.0-alpha","0.14.1-alpha","0.14.2-alpha"};
 float trigger{};
 int countTests{};
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL line %d: %s. last notice: %s\n",__LINE__,#x,note.c_str()); \
@@ -42,8 +44,8 @@ void pass(const char* label) {
 void configure() {
     host={}; host.size=sizeof host; host.abi_major=1; host.abi_minor=3;
     host.game_build=build; host.kerosene_minor=14; host.kerosene_patch=testedPatch;
-    host.kerosene_version=testedPatch?"0.14.1-alpha":"0.14.0-alpha";
-    w.hookv=testedPatch?hook27:hook;
+    host.kerosene_version=testedVersions[testedPatch];
+    w.hookv=testedHooks[testedPatch];
     host.menu_create=[](void*,const char* name)->U{
         CHECK(!strcmp(name,pageCount?"自定义按键":"搭档驾驶")); return ++pageCount;
     };
@@ -105,7 +107,7 @@ void keyPress(U vk,U mods=0) {
     tick(); pressed=0; tick();
 }
 void reset() {
-    shutdownAddon(); CHECK(!logCalls); w=World{}; w.hookv=testedPatch?hook27:hook; items.clear(); actions.clear(); keys.clear(); note.clear(); pressed=0; trigger=0;
+    shutdownAddon(); CHECK(!logCalls); w=World{}; w.hookv=testedHooks[testedPatch]; items.clear(); actions.clear(); keys.clear(); note.clear(); pressed=0; trigger=0;
     menuState=pageCount=shortcutRows=shortcutLinks=savedCount=0;
     CHECK(init(&host)==0); CHECK(actions.size()==4 && items.size()==3 && keys.size()==4);
     CHECK(pageCount==2 && shortcutLinks==1 && shortcutRows==4 && savedCount==3);
@@ -130,13 +132,18 @@ void verify() {
     w.hookv++; CHECK(init(&host)!=0); w.hookv--;
     w.unavailable=id::VEHICLE_482; CHECK(init(&host)!=0); w.unavailable=0;
     pass("wrong game, host, hook, story or missing native refused");
-    host.kerosene_patch=1-testedPatch; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
-    host.kerosene_patch=2; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
+    for (U other=0;other<3;++other) if (other!=testedPatch) {
+        host.kerosene_patch=other;
+        host.kerosene_version=testedVersions[other];
+        CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
+    }
+    host.kerosene_patch=3; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
+    host.kerosene_version=testedVersions[testedPatch];
     host.kerosene_patch=testedPatch;
     host.kerosene_minor=15; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.kerosene_minor=14;
     host.abi_minor=2; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.abi_minor=3;
     CHECK(keys.empty() && !pageCount && !w.n && !w.calls);
-    pass("mismatched hook, unverified 0.14.2, 0.15.0 or ABI 1.2 refused before registration");
+    pass("mismatched hook, unverified 0.14.3, 0.15.0 or ABI 1.2 refused before registration");
     const auto reg=host.register_hotkey;
     host.register_hotkey=nullptr; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.register_hotkey=reg;
     const U fullSize=host.size;
@@ -144,7 +151,7 @@ void verify() {
     CHECK(keys.empty() && !pageCount && !w.n);
     pass("missing hotkey support or truncated host interface refused without side effects");
     solo(); tick(400); CHECK(!w.n && !w.reads); pass("no automatic driving or task reads on idle solo load");
-    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.2.1"));
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.2.2"));
     CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
     CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
     CHECK(w.calls==0 && !logCalls);
@@ -650,7 +657,7 @@ int main() {
     shutdownAddon=std::bit_cast<KeroseneAddonShutdownFn>(GetProcAddress(module,"kerosene_addon_shutdown"));
     CHECK(info && init && shutdownAddon && GetProcAddress(module,"kerosene_addon_manifest"));
     std::puts("OFFLINE ONLY: actual ASI / simulated Kerosene host and mock ViceHook / synthetic events");
-    for (testedPatch=0;testedPatch<=1;++testedPatch) {
+    for (testedPatch=0;testedPatch<=2;++testedPatch) {
         w=World{}; items.clear(); keys.clear(); actions.clear(); note.clear();
         menuState=pageCount=shortcutRows=shortcutLinks=savedCount=0;
         pressed=0; trigger=0;

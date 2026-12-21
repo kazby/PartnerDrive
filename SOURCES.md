@@ -4,6 +4,7 @@
 
 ## 构建和参考文件
 
+- 1.2.2 增加对 [Kerosene v0.14.2-alpha](https://github.com/ACDevkit/Kerosene/releases/tag/v0.14.2-alpha) 与 [ViceHook v0.28.1](https://github.com/0x000NULL/vicehook/releases/tag/v0.28.1) 的支持。保留原有 SDK 和许可，新增版本组合见 [profile.hpp](src/profile.hpp)，配对测试见 [offline.cpp](tests/offline.cpp)。
 - [Kerosene v0.14.1-alpha](https://github.com/ACDevkit/Kerosene/tree/v0.14.1-alpha) 的[扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/include/kerosene_addon.h)按 [MIT 许可](vendor/LICENSE)使用。该接口文件与 v0.14.0-alpha 相同。
 - [参考目录](reference/Kerosene-v0.14.0-alpha) 保留了 Kerosene v0.14.0-alpha 的[车型表](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/data/vehicles.txt)、[Auto Drive 源码](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/src/autodrive.cpp)与简体中文车型名称节选。中文名取自该版 LARP 发行包的 `mods/Kerosene/locales/zh-CN.ini`，感谢 xuanwoa。参考文件按[原项目许可](vendor/LICENSE)保留，未链接到插件。两版 Auto Drive 文件的 Git 对象均为 `d8cc5999946976a5478c78eb35e26ac49a849667`。
 - [ViceHook 0.27.0](https://github.com/ACDevkit/vicehook/tree/kerosene-vicehook-0.27.0) 的头文件和导出表来自 [Kerosene v0.14.1-alpha 附带的 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.1-alpha/sdk/vicehook)，保留了 [MIT 许可](vendor/sdk/vicehook/LICENSE)和[第三方声明](vendor/sdk/vicehook/NOTICE.md)。历史快照使用旧的 [0.20.0 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.0-alpha/sdk/vicehook)。

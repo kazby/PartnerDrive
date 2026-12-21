@@ -1,12 +1,14 @@
 # PartnerDrive · 搭档驾驶
 
-在 GTA VI 故事模式里，坐在驾驶位就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。**1.2.1 保留了原版驶入终点的最后一段转向。手动路点优先，未标点时尝试跟随任务导航。**
+在 GTA VI 故事模式里，坐在驾驶位就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。**进入终点时保留原版的最后一段转向。手动路点优先，未标点时尝试跟随任务导航。**
 
-**[下载 1.2.1 安装包](https://github.com/kazby/PartnerDrive/raw/main/dist/PartnerDrive-1.2.1.zip)**　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+**[下载 1.2.2 安装包](https://github.com/kazby/PartnerDrive/raw/main/dist/PartnerDrive-1.2.2.zip)**　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+
+**1.2.2 新增 Kerosene 0.14.2-alpha 与 ViceHook 0.28.1 的组合。** 驾驶逻辑、任务导航和手柄按键与 [1.2.1](https://github.com/kazby/PartnerDrive/tree/a05d4c0d29ea30a9f3f03d2f3f66aea86196c6fd) 相同。升级时只需替换 `PartnerDrive.asi`。两组旧版宿主仍可使用。
 
 ## 安装
 
-1. 核对运行环境。测试使用 Windows、LarpCity 1.3.1、GTA VI 1.0.2.1（build 1794606036）。支持 **Kerosene 0.14.1-alpha + ViceHook 0.27.0** 和 **Kerosene 0.14.0-alpha + ViceHook 0.20.0** 两种组合。其他版本组合会拒绝加载。
+1. 核对运行环境。测试使用 Windows、LarpCity 1.3.1、GTA VI 1.0.2.1（build 1794606036）。支持 **Kerosene 0.14.2-alpha + ViceHook 0.28.1**、**Kerosene 0.14.1-alpha + ViceHook 0.27.0** 和 **Kerosene 0.14.0-alpha + ViceHook 0.20.0** 三种组合。其他版本组合会拒绝加载。
 2. 退出游戏，解压后只复制 `PartnerDrive.asi` 到 LARP 的 `mods` 目录，与 `Kerosene.asi`、`ViceHook.dll` 同级。升级前先结束驾驶。插件不修改 Kero 自带的快捷键设置。
 3. 在 Kero 里腾出内置 Auto Drive 的 **L** 和 **RB + 下**，或者在 **F4 → 扩展 → 搭档驾驶 → 自定义按键** 中给本插件另选按键。不要同时启动两个自动驾驶。
 
@@ -50,18 +52,18 @@ build.cmd test
 python -B tests\verify_catalog.py
 ```
 
-构建默认写入 `build`。模拟测试不运行游戏。安装包中的插件 SHA-256 为 `a7eb5d77ad8d48dada6331e494f1dd6bcdc0d2320a352fc88b0eeadd3d29f245`。
+构建默认写入 `build`。模拟测试不运行游戏。安装包中的插件 SHA-256 为 `17da290d4de27b85401729612e5526ccef34b0aac819c03acd4edaa116022c7a`。
 
 [驾驶控制](src/controller.hpp) · [任务导航](src/navigation.hpp) · [任务分派](src/task_read.hpp) · [参数](src/profile.hpp) · [依赖与署名](SOURCES.md)
 
 ## 历史快照
 
-[1.2.0](https://github.com/kazby/PartnerDrive/tree/5f290daf649db70afb57697d53d11c7ac4cb48a2) · [1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
+[1.2.1](https://github.com/kazby/PartnerDrive/tree/a05d4c0d29ea30a9f3f03d2f3f66aea86196c6fd) · [1.2.0](https://github.com/kazby/PartnerDrive/tree/5f290daf649db70afb57697d53d11c7ac4cb48a2) · [1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
 
 正式版可在对应提交下载 `PartnerDrive.asi`。开发版仅保留源码和模拟测试。请先核对旧版所需的宿主版本。
 
 ## English
 
-PartnerDrive is a story-mode Kerosene add-on that uses the game's partner driving tasks while the player remains in the driver's seat. No additional character is spawned. Copy only `PartnerDrive.asi` into the LARP `mods` directory. Free the built-in Auto Drive bindings first. Press **L** or **RB + D-pad Down**. A manual pin overrides mission GPS. Clear the pin to follow a readable mission route. Start at least 10 m from the destination. The original driving task keeps its final turn when the route ends near the gate. A dropped drive can resume after a fresh control check. Explicit takeover cancels retries. The add-on slows down near arrival and checks for a standstill. No parking brake is latched. Brake, accelerate or steer to take over. **X + D-pad Right** switches modes. The menu is in Chinese.
+PartnerDrive 1.2.2 adds support for Kerosene 0.14.2-alpha with ViceHook 0.28.1. It is a story-mode Kerosene add-on that uses the game's partner driving tasks while the player remains in the driver's seat. No additional character is spawned. Copy only `PartnerDrive.asi` into the LARP `mods` directory. Free the built-in Auto Drive bindings first. Press **L** or **RB + D-pad Down**. A manual pin overrides mission GPS. Clear the pin to follow a readable mission route. Start at least 10 m from the destination. The original driving task keeps its final turn when the route ends near the gate. A dropped drive can resume after a fresh control check. Explicit takeover cancels retries. The add-on slows down near arrival and checks for a standstill. No parking brake is latched. Brake, accelerate or steer to take over. **X + D-pad Right** switches modes. The menu is in Chinese.
 
 This project is independent of Kerosene and ViceHook. The [dependency notes](SOURCES.md) list their licenses and the modified [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) subset, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
