@@ -24,7 +24,26 @@ struct Gps {
     float length{1850};
     uint8_t state{1};
 };
+constexpr Q trafficArray=0x355500000ULL;
+struct Other {
+    Vehicle car{};
+    Ped driver{};
+    Vector3 at{},heading{1,0,0},target{};
+    Q model=altKey;
+    U carType=6,driverType=6;
+    bool missing{},dead{},vacant{},offseat{},humanPlayer{},wrongKind{},differentSeat{};
+    float speed=15.f,desired{},wanderSpeed{};
+    int checks{},moves{},returns{},halts{},holdTime{};
+};
+struct Surroundings {
+    Other cars[32]{};
+    Entity nearby[32]{};
+    U count{},capacity=32,stride=16;
+    int scans{},calls{},reads{},moves{},halts{},returns{};
+    bool unreadable{},badList{},noAddress{},dismountDuringScan{};
+};
 struct World {
+    Surroundings region{};
     U game=build, hookv=hook;
     bool story=true, free=true, readFlow=true, active=true, dead=false, react=true;
     int wanted{}, count=1, passengerSeat=0;

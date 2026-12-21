@@ -22,7 +22,8 @@ cd /d "%PD_BUILD_DIR%" || exit /b 1
 set "SDK=%ROOT%\vendor\sdk\vicehook"
 set "CXXFLAGS=/nologo /std:c++20 /utf-8 /EHsc /O2 /W4 /WX /MT /permissive- /Zc:__cplusplus /guard:cf /D_CRT_SECURE_NO_WARNINGS"
 lib /nologo /machine:x64 /def:"%SDK%\ViceHook.def" /out:ViceHook.lib || exit /b 4
-cl %CXXFLAGS% /I"%ROOT%\vendor\include" /I"%SDK%\inc" /LD "%ROOT%\src\addon.cpp" /Fe:PartnerDrive.asi /link /NOLOGO /guard:cf /Brepro /DYNAMICBASE /NXCOMPAT /INCREMENTAL:NO ViceHook.lib || exit /b 5
+rc /nologo /i "%ROOT%\vendor\licenses" /fo credits.res "%ROOT%\src\credits.rc" || exit /b 5
+cl %CXXFLAGS% /I"%ROOT%\vendor\include" /I"%SDK%\inc" /LD "%ROOT%\src\addon.cpp" /Fe:PartnerDrive.asi /link /NOLOGO /guard:cf /Brepro /DYNAMICBASE /NXCOMPAT /INCREMENTAL:NO ViceHook.lib credits.res || exit /b 5
 echo Built "%CD%\PartnerDrive.asi"
 if /i not "%1"=="test" exit /b 0
 if not exist "harness" mkdir "harness" || exit /b 6

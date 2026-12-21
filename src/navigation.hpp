@@ -101,7 +101,7 @@ struct Navigator {
     Goal cached{};
     U lastRead{}, interval{450};
     Fix result{Fix::Missing};
-    Fix locate(Scene& s, U now, bool fresh=false) {
+    Fix locate(Scene& s, U now, bool fresh=false, bool preview=false) {
         // Always ask for the player's pin first, including during cache grace.
         if (invoke<BOOL>(id::IS_WAYPOINT_ACTIVE)) {
             haveCache=false;
@@ -109,7 +109,9 @@ struct Navigator {
             result=valid(cached.position)?Fix::Ready:Fix::Invalid;
         } else if (fresh || !haveCache || now-lastRead>=interval) {
             cached={}; lastRead=now; haveCache=true;
-            result=objective(cached,inMission);
+            // A throttle-held preview can see a possible story goal. It never
+            // authorizes driving. Actual dispatch always re-reads after flow validation.
+            result=objective(cached,inMission || preview);
             // A pin still wins on every scene check. Poll stable, distant
             // objectives less often, and refresh quickly near the destination.
             const float left=dist(s.pos,cached.position);

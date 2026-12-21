@@ -4,11 +4,23 @@
 
 ## 构建和参考文件
 
+- [ViceHook 0.28.1 的事件实现](https://github.com/0x000NULL/vicehook/blob/v0.28.1/src/events.cpp#L101-L106)说明查询剧情状态会遍历脚本堆。[getFlowState 的实现](https://github.com/0x000NULL/vicehook/blob/v0.28.1/src/flow.cpp#L1151-L1164)要求在脚本线程上调用。yield.2 只在接入和尝试重新接入时核对，日常让行使用当帧的驾驶任务、司机、车辆和转场状态。
+- [Kerosene 0.14.2-alpha 的耗时统计](https://github.com/ACDevkit/Kerosene/blob/v0.14.2-alpha/src/addons.cpp#L422-L429)限制同一插件每 10 秒最多写一条慢回调记录。实际回调频率由游戏和插件决定。
+
 - 1.2.2 增加对 [Kerosene v0.14.2-alpha](https://github.com/ACDevkit/Kerosene/releases/tag/v0.14.2-alpha) 与 [ViceHook v0.28.1](https://github.com/0x000NULL/vicehook/releases/tag/v0.28.1) 的支持。保留原有 SDK 和许可，新增版本组合见 [profile.hpp](src/profile.hpp)，配对测试见 [offline.cpp](tests/offline.cpp)。
 - [Kerosene v0.14.1-alpha](https://github.com/ACDevkit/Kerosene/tree/v0.14.1-alpha) 的[扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/include/kerosene_addon.h)按 [MIT 许可](vendor/LICENSE)使用。该接口文件与 v0.14.0-alpha 相同。
 - [参考目录](reference/Kerosene-v0.14.0-alpha) 保留了 Kerosene v0.14.0-alpha 的[车型表](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/data/vehicles.txt)、[Auto Drive 源码](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/src/autodrive.cpp)与简体中文车型名称节选。中文名取自该版 LARP 发行包的 `mods/Kerosene/locales/zh-CN.ini`，感谢 xuanwoa。参考文件按[原项目许可](vendor/LICENSE)保留，未链接到插件。两版 Auto Drive 文件的 Git 对象均为 `d8cc5999946976a5478c78eb35e26ac49a849667`。
 - [ViceHook 0.27.0](https://github.com/ACDevkit/vicehook/tree/kerosene-vicehook-0.27.0) 的头文件和导出表来自 [Kerosene v0.14.1-alpha 附带的 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.1-alpha/sdk/vicehook)，保留了 [MIT 许可](vendor/sdk/vicehook/LICENSE)和[第三方声明](vendor/sdk/vicehook/NOTICE.md)。历史快照使用旧的 [0.20.0 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.0-alpha/sdk/vicehook)。
 - [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) 采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[接口常量表](src/bindings.hpp)从 [SDK 的 natives.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/sdk/vicehook/inc/natives.h) 选取名称和 64 位标识并重排，已在新 SDK 中核对。实体按 [types.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/sdk/vicehook/inc/types.h) 以两个单元传递。
+
+## 自动让行的移植与许可
+
+- [SirenMod 2.0.0 的 SirenYield](https://github.com/Doffo-1/SirenMod/blob/945fe8091ef452d3b31d13ef4993e0ff5eb2bcc4/siren_yield.cpp) 和[默认参数](https://github.com/Doffo-1/SirenMod/blob/945fe8091ef452d3b31d13ef4993e0ff5eb2bcc4/config.h#L84-L118)为本版让行逻辑的直接来源。版权归 Doffo-1，2026 年，[MIT 许可与署名](vendor/licenses/SirenMod.txt)。
+- 上游为 nilszh 的 [Make Way 1.0](https://github.com/nilszh/make-way/blob/e8dff168ad911aface1ec9c72e2892616513a2ec/scripts/siren-yield.luau)，2026 年，[MIT 许可](vendor/licenses/MakeWay.txt)。两个许可均作为资源嵌入 ASI，也随安装包提供。
+- [几何判断](src/yield_policy.hpp)保留同向、对向、横向分类、靠边目标与通过判断。[自动让行](src/auto_yield.hpp)改用已确认的智驾状态触发，通过 ViceHook 调用原版临时驾驶任务。使用有界列表、同帧复制、座位与归属复查。未集成警笛、灯具、车辆改装、警察行为、独立菜单、输入拦截、日志和独立配置文件。
+- [VISE 同版实体记录](https://github.com/letilav0/VISE/blob/main/docs/re-deep/entity-lifecycle-1.0.2.1.md#L150)和 [Make Way 的附近列表](https://github.com/nilszh/make-way/blob/e8dff168ad911aface1ec9c72e2892616513a2ec/scripts/siren-yield.luau#L185-L213)均指出数量和元素长度分开存放。使用第一个字段核对数量，第二个字段核对 16 字节引用长度。每次最多复制 32 项。
+- [Kerosene 对任务标记的说明](https://github.com/ACDevkit/Kerosene/blob/v0.14.2-alpha/src/world.cpp#L125-L144)指出普通司机也可能带任务标记。结合其[街头实体筛选](https://github.com/ACDevkit/Kerosene/blob/v0.14.2-alpha/src/game.cpp#L1295-L1303)与 VISE 的类别 6 记录，分别检查车辆和司机的来源类别。只接受 1 至 6 中非巡逻的类别，排除任务、交付、未知类别和玩家。实际类别仍可能因游戏情境不同而变化。
+- 新增的 8 个接口标识与 [Kero 0.14.2-alpha 所带 SDK](https://github.com/ACDevkit/Kerosene/blob/v0.14.2-alpha/sdk/vicehook/inc/natives.h) 和 [ViceHook 0.28.1 SDK](https://github.com/0x000NULL/vicehook/blob/v0.28.1/sdk/inc/natives.h) 核对过。新功能缺少必要接口时，保留原来的搭档驾驶。
 
 ## 驾驶逻辑与测试
 

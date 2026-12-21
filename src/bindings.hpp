@@ -48,6 +48,15 @@ inline constexpr uint64_t GET_GPS_BLIP_ROUTE_LENGTH = 0x0A37557A444BA3C3ULL;
 inline constexpr uint64_t SET_VEHICLE_FORWARD_SPEED = 0x60ED09180606D50BULL;
 inline constexpr uint64_t IS_ENTITY_IN_AIR = 0xB68DFF497791C813ULL;
 inline constexpr uint64_t SET_DRIVE_TASK_CRUISE_SPEED = 0x82CE26F7A3647B42ULL;
+// Optional. Checked against Kerosene v0.14.2-alpha and ViceHook v0.28.1.
+inline constexpr uint64_t GET_PED_NEARBY_VEHICLES = 0x05DEF27D30079634ULL;
+inline constexpr uint64_t GET_ENTITY_POPULATION_TYPE = 0x492847A4521D779DULL;
+inline constexpr uint64_t IS_ENTITY_A_VEHICLE = 0xA03313B33C26950BULL;
+inline constexpr uint64_t IS_ENTITY_A_PED = 0xD225B15A307E896EULL;
+inline constexpr uint64_t IS_PED_A_PLAYER = 0x73934974EDACB3CBULL;
+inline constexpr uint64_t TASK_VEHICLE_DRIVE_STRAIGHT_TO_POINT = 0x69A0F5D6F7600D04ULL;
+inline constexpr uint64_t TASK_VEHICLE_DRIVE_WANDER = 0x62CC82FFB7FEBD6AULL;
+inline constexpr uint64_t TASK_VEHICLE_TEMP_ACTION = 0x4CC61ED63BD62311ULL;
 struct Binding { uint64_t value; const char* name; };
 inline constexpr Binding required[] = {
     {IS_PLAYER_SWITCH_IN_PROGRESS,"IS_PLAYER_SWITCH_IN_PROGRESS"},

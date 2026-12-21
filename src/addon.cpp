@@ -14,6 +14,14 @@ void KEROSENE_CALL effectsOff(void*,const KeroEventV1*) { c.stop(nullptr); }
 void KEROSENE_CALL custom(void*,int v) { c.custom=(v!=0); c.edit(); }
 void KEROSENE_CALL slowSpeed(void*,int v) { c.kmh[0]=std::clamp(v,10,360); c.edit(); }
 void KEROSENE_CALL fastSpeed(void*,int v) { c.kmh[1]=std::clamp(v,10,360); c.edit(); }
+void KEROSENE_CALL autoYield(void*,int v) {
+    if (!v) c.traffic.reset(c.now);
+    c.traffic.enabled=v!=0;
+}
+void KEROSENE_CALL crossingYield(void*,int v) {
+    if (c.traffic.crossStop && !v) c.traffic.release(c.now,true);
+    c.traffic.crossStop=v!=0;
+}
 
 void KEROSENE_CALL status(void*,char* out,U size) {
     if (!out || !size) return;
@@ -64,6 +72,10 @@ bool setup() {
         !remember(api->add_toggle(ctx(),page,"自定义巡航时速","两档设置对所有载具生效，换船前请留意。关闭后恢复对应目标。",0,custom,nullptr)) ||
         !remember(api->add_int(ctx(),page,"加速档时速","启用自定义后生效。自行车上限 21.6 km/h。实际速度由游戏决定。",288,10,360,1,"%d km/h",fastSpeed,nullptr)) ||
         !remember(api->add_int(ctx(),page,"普通档时速","启用自定义后生效。自行车上限 21.6 km/h。实际速度由游戏决定。",126,10,360,1,"%d km/h",slowSpeed,nullptr))) return false;
+    if (c.traffic.available &&
+        !remember(api->add_toggle(ctx(),page,"智驾自动让行","公路两档均生效。前车靠边，对向车减速靠右。接管后让司机回到普通车流。",1,autoYield,nullptr))) return false;
+    if (c.traffic.canCross &&
+        !remember(api->add_toggle(ctx(),page,"横向来车让行","实验选项。开启智驾自动让行后，请即将横穿路线的车辆短暂停车。默认关闭。",0,crossingYield,nullptr))) return false;
     for (auto& key:keys) {
         KeroHotkeyDescV1 d{}; d.size=sizeof d; d.id=key.id; d.name=key.label;
         d.key=key.vk; d.mods=key.mods; d.pad=key.pad;
@@ -76,14 +88,14 @@ bool setup() {
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.2.2", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.3.0-yield.2", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶");
-    snprintf(out->version,sizeof out->version,"1.2.2");
+    snprintf(out->version,sizeof out->version,"1.3.0-yield.2");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {
@@ -95,6 +107,7 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* t
         return KEROSENE_UNSUPPORTED_ABI;
     api=table; c=Controller{}; driveview::symbols={};
     c.fireQuery=nativeExists(id::IS_PED_SHOOTING);
+    c.traffic.init();
     if (!setup()) { api=nullptr; return KEROSENE_ERROR; }
     return KEROSENE_OK;
 }

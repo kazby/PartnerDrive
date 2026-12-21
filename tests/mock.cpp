@@ -22,6 +22,22 @@ MOCK_API void* gameFn(const char* n) {
 }
 MOCK_API void* getGameImage(size_t* len) { *len=0xB06D000; return w.view?reinterpret_cast<void*>(img):nullptr; }
 MOCK_API BOOL memRead(const void* address,void* out,size_t size) {
+    const Q loc=reinterpret_cast<Q>(address);
+    if (loc==trafficArray+8) {
+        ++w.region.reads;
+        if (size!=12) std::abort();
+        if (w.region.unreadable) return 0;
+        const U fields[]={w.region.count,w.region.capacity,w.region.stride};
+        std::memcpy(out,fields,sizeof fields);
+        return TRUE;
+    }
+    if (loc==trafficArray+0x28) {
+        ++w.region.reads;
+        if (!size || size!=w.region.count*sizeof(Entity) || size>sizeof w.region.nearby) std::abort();
+        if (w.region.badList) return 0;
+        std::memcpy(out,w.region.nearby,size);
+        return TRUE;
+    }
     ++w.reads;
     auto code=[&](std::initializer_list<unsigned char> b) {
         if (size!=b.size()) std::abort();
@@ -160,6 +176,61 @@ MOCK_API Q* nativeCall() {
     };
     Entity p{a[0],a[1]};
     using namespace id;
+    if (r.id==GET_PED_NEARBY_VEHICLES) {
+        require(3);
+        if (p!=w.me || !a[2] || (a[2]&15)) std::abort();
+        ++w.region.scans;
+        auto* out=reinterpret_cast<Q*>(a[2]);
+        out[0]=w.region.noAddress?1:w.region.count?trafficArray:0;
+        if (w.region.dismountDuringScan) w.unseated=true;
+        return result(0);
+    }
+    if (p.valid() && p!=w.me && p!=w.car) for (auto& o:w.region.cars) {
+        const bool car=p==o.car;
+        if (!car && p!=o.driver) continue;
+        ++w.region.calls;
+        auto verifyNpcTask=[&]() {
+            if (car || o.missing || o.dead || o.offseat || o.vacant || o.humanPlayer ||
+                o.carType>=7 || o.driverType>=7 || o.driver==w.me || o.car==w.car ||
+                o.car.a!=a[2] || o.car.b!=a[3]) std::abort();
+        };
+        switch (r.id) {
+        case DOES_ENTITY_EXIST: require(2); return result(int(!o.missing));
+        case IS_ENTITY_DEAD: require(2); return result(int(o.dead));
+        case GET_ENTITY_POPULATION_TYPE: require(2); return result(car?o.carType:o.driverType);
+        case IS_ENTITY_A_PED: require(2); return result(int(!car && !o.wrongKind));
+        case IS_ENTITY_A_VEHICLE: require(2); return result(int(car && !o.wrongKind));
+        case IS_PED_A_PLAYER: require(2); return result(int(o.humanPlayer));
+        case GET_ENTITY_MODEL: require(2); return result(o.model);
+        case GET_ENTITY_COORDS: require(3); return result(o.at);
+        case GET_ENTITY_FORWARD_VECTOR: require(2); return result(o.heading);
+        case GET_ENTITY_SPEED: require(2); return result(o.speed);
+        case GET_VEHICLE_PED_IS_USING: require(3); return result(o.offseat?Vehicle{}:o.car);
+        case GET_PED_IN_VEHICLE_SEAT:
+            require(3); if (U(a[2])!=0xffffffffu) std::abort();
+            ++o.checks;
+            return result(o.vacant || (o.differentSeat && o.checks>1) ? Ped{} : o.driver);
+        case TASK_VEHICLE_DRIVE_STRAIGHT_TO_POINT:
+            require(10); verifyNpcTask();
+            if (U(a[7])!=std::bit_cast<U>(2.f) || a[8] || a[9]) std::abort();
+            std::memcpy(&o.target,a+4,sizeof o.target);
+            o.desired=std::bit_cast<float>(U(a[6]));
+            if (!(o.desired>0) || o.target._w!=0 || !std::isfinite(o.target.x) ||
+                !std::isfinite(o.target.y) || !std::isfinite(o.target.z)) std::abort();
+            ++o.moves; ++w.region.moves; return result(0);
+        case TASK_VEHICLE_DRIVE_WANDER:
+            require(7); verifyNpcTask();
+            if (a[5]!=0x104083 || a[6]) std::abort();
+            o.wanderSpeed=std::bit_cast<float>(U(a[4]));
+            if (!(o.wanderSpeed>=10)) std::abort();
+            ++o.returns; ++w.region.returns; return result(0);
+        case TASK_VEHICLE_TEMP_ACTION:
+            require(6); verifyNpcTask(); if (a[4]!=27 || a[5]!=8000) std::abort();
+            o.holdTime=int(a[5]); ++o.halts; ++w.region.halts;
+            return result(0);
+        default: ++w.unexpected; std::abort();
+        }
+    }
     if (w.catalogMask && a[0]==w.model) {
         for (const auto probe : {MODEL_CLASS0,MODEL_CLASS1,MODEL_CLASS2,MODEL_CLASS5,
              MODEL_TWO_WHEEL,MODEL_CYCLE,IS_THIS_MODEL_A_BOAT,IS_THIS_MODEL_A_TRAIN}) {

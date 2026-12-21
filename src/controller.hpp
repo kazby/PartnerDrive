@@ -1,5 +1,6 @@
 #pragma once
 #include "navigation.hpp"
+#include "auto_yield.hpp"
 
 namespace pd {
 enum Mode { Idle, Coasting, Checking, Driving, Recovering, Parking, Releasing };
@@ -35,6 +36,11 @@ struct BoatMotion {
 };
 struct Controller {
     Mode mode{};
+    way::Yield traffic{};
+    void offerWay(const Scene& s) {
+        if (mode==Driving && confirmed && (kind==Kind::Road || kind==Kind::Bike || isCycle()))
+            traffic.update(s,now,issued.mode);
+    }
     bool fast{}, requested{}, fireQuery{};
     U now{}, due{}, lastScene{}, checks{}, verifyAt{}, noProgress{}, releases{};
     Q model{};
@@ -144,6 +150,7 @@ struct Controller {
         api->notify(ctx(),msg);
     }
     void idle() {
+        traffic.reset(now);
         mode=Idle; easing=false; requested=false; driver={}; car={};
         recoveryArmed=confirmed=refreshed=approach=awaitingSpeed=false;
         stoppingAt=lastBrake=stoppedCount=0; brakePos={}; previousValid=cruiseHint=false;
@@ -181,8 +188,11 @@ struct Controller {
             invoke<void>(id::CLEAR_VEHICLE,car); ++releases;
         }
         mode=Releasing; due=now+400; requested=false;
+        traffic.reset(now);
     }
     void send(bool route) {
+        if (route) traffic.reset(now);
+        else traffic.discard();
         const auto t=desired(fast);
         awaitingSpeed=!route && mode==Driving; prior=issued; cruiseHint=false;
         // On a route change the game sends mode 2 at the new pin, then mode 3
@@ -201,7 +211,7 @@ struct Controller {
     }
     bool onWater() const { return boatTask() || kind==Kind::Boat || kind==Kind::Water; }
     bool inAirClass() const { return kind==Kind::Plane || kind==Kind::Rotor; }
-    void start(bool accelerate=true) {
+    void start(bool accelerate=true,bool afterCoast=false) {
         if (mode==Releasing) return tell("正在交还控制");
         if (mode!=Idle) return stop("再次按下启动键");
         Scene s{};
@@ -213,13 +223,21 @@ struct Controller {
         if (s.mission || manual(true)) return tell("请松开刹车和转向，先停用其他驾驶任务");
         if (api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE) return tell("清洁模式下未启动");
         nav={};
-        if (!storyReady(nav.inMission)) return tell("故事流程尚未就绪，请稍后重试");
-        if (s.wanted && !nav.inMission) return tell("自由活动被通缉时请先摆脱追捕");
-        const auto fix=nav.locate(s,now,true);
+        // While waiting for throttle release, preview only the destination.
+        // Coasting runs start() again before dispatch and validates story state
+        // once then. A cancelled handoff needs no expensive story-heap scan.
+        const bool coasting=manual();
+        if (!coasting) {
+            if (!storyReady(nav.inMission)) return tell("故事流程尚未就绪，请稍后重试");
+            if (s.wanted && !nav.inMission) return tell("自由活动被通缉时请先摆脱追捕");
+        }
+        const auto fix=nav.locate(s,now,true,coasting);
         if (fix!=navigation::Fix::Ready) return tell(navigation::reason(fix));
+        if (afterCoast && (nav.cached.slot!=channel || dist(s.wp,wp)>3.f))
+            return tell("导航目标已改变，取消交接");
         channel=nav.cached.slot;
         if (s.left<10.f) return tell("目标不足 10 米，请选择更远的终点");
-        if (manual()) {
+        if (coasting || manual()) {
             // Stay under human control until gas-up. Nothing is issued in this state.
             mode=Coasting; coastAt=now; driver=s.driver; car=s.car; wp=s.wp;
             pendingFast=accelerate; return tell("松开油门交给搭档驾驶 · 刹车或转向取消");
@@ -263,6 +281,7 @@ struct Controller {
     // A dropped command never grants permission to take over from another script.
     // Manual input is checked on every frame, including the delay and final preflight.
     void lost(const Scene& s) {
+        traffic.reset(now);
         if (confirmed && s.left<5.f && !s.mission && !manual() &&
             (!navigation::blipFound() || navigation::blipLength()<=50)) return arrive(s);
         if (!confirmed || s.mission || s.left<5.f || manual() ||
@@ -337,6 +356,7 @@ struct Controller {
         if (ours) { invoke<void>(id::CLEAR_VEHICLE,car); ++releases; }
         else if (s.mission) { idle(); return tell("剧情已接管，停止干预"); }
         mode=Parking; requested=recoveryArmed=false; stoppedCount=0;
+        traffic.reset(now);
         stoppingAt=lastBrake=now; brakePos=s.pos; due=now+100;
         tell("到达目标附近，正在停车");
     }
@@ -389,11 +409,11 @@ struct Controller {
             if (manual(true) || now-coastAt>5000 || !sameDriver(driver,car) || transitioning())
                 return stop("取消交接");
             Scene pending{};
-            if (nav.locate(pending,now)!=navigation::Fix::Ready || nav.cached.slot!=channel ||
+            if (nav.locate(pending,now,false,true)!=navigation::Fix::Ready || nav.cached.slot!=channel ||
                 dist(wp,pending.wp)>3.f) return stop("取消交接");
             if (manual()) return;
             mode=Idle;
-            return start(pendingFast);
+            return start(pendingFast,true);
         }
         if (mode==Releasing) { if (now>=due) confirmRelease(); return; }
         if (manual()) return stop("手动接管");
@@ -420,7 +440,9 @@ struct Controller {
             now-lastStep>=1400 && issued.speed+.02f<bicycleTarget(fast);
         const bool changing=requested || update;
         const U cadence=approach || closest<100.f ? 85u:175u;
-        if (now<due && now-lastScene<cadence && !changing) return;
+        const bool scan=mode==Driving && traffic.scheduled &&
+            (traffic.pending() || now-traffic.lastScan>=way::interval);
+        if (now<due && now-lastScene<cadence && !changing && !scan) return;
         Scene s{};
         if (const char* msg=s.read(true)) return stop(msg);
         if (s.me!=driver || s.driver!=driver || s.car!=car || s.model!=model)
@@ -428,6 +450,7 @@ struct Controller {
         const auto delta=std::min(now-lastScene,500u); lastScene=now;
         const auto fix=nav.locate(s,now);
         if (fix!=navigation::Fix::Ready) {
+            traffic.reset(now);
             if (!noTargetAt) noTargetAt=now;
             // A pin or mission route often vanishes at the entrance. Let the
             // already-issued native finish. Never reissue a stale destination.
@@ -501,7 +524,7 @@ struct Controller {
             }
             return stop("路线长时间无进展");
         }
-        if (now<due && !changing && !ramp) return;
+        if (now<due && !changing && !ramp) return offerWay(s);
         // A highway bend can take us away from the destination in a straight
         // line. The active GPS length is a second, independent progress signal.
         if (mode==Driving && path==Path::Road && navigation::blipFound()) {
@@ -534,6 +557,7 @@ struct Controller {
             }
             if (!silent) tell(msg);
         } else if (!has || state!=issued.mode) {
+            traffic.reset(now);
             if (!has) return lost(s);
             if (s.left<140.f || (closest<85.f && s.left<190.f)) {
                 // An active 482 can change its running state at a gate or turn.
@@ -570,6 +594,7 @@ struct Controller {
             if (x.flags!=issued.flags || x.bits()!=issued.bits()) { send(false); return; }
             requested=dirty=false; overridden=custom;
         }
+        offerWay(s);
         checks=0; due=now+(boatTask()?3800u:recoveryArmed && now-lastShot<10000?180u:750u);
     }
 };

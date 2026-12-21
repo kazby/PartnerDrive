@@ -109,8 +109,8 @@ void keyPress(U vk,U mods=0) {
 void reset() {
     shutdownAddon(); CHECK(!logCalls); w=World{}; w.hookv=testedHooks[testedPatch]; items.clear(); actions.clear(); keys.clear(); note.clear(); pressed=0; trigger=0;
     menuState=pageCount=shortcutRows=shortcutLinks=savedCount=0;
-    CHECK(init(&host)==0); CHECK(actions.size()==4 && items.size()==3 && keys.size()==4);
-    CHECK(pageCount==2 && shortcutLinks==1 && shortcutRows==4 && savedCount==3);
+    CHECK(init(&host)==0); CHECK(actions.size()==4 && items.size()==5 && keys.size()==4);
+    CHECK(pageCount==2 && shortcutLinks==1 && shortcutRows==4 && savedCount==5);
     tick();
 }
 U bits(float f) { return std::bit_cast<U>(f); }
@@ -124,6 +124,7 @@ void startFast() {
     CHECK(w.written[1].id==id::VEHICLE_482 && w.written[1].arg[2]==3 && w.written[1].arg[5]==bits(80.f));
     CHECK(w.written[0].arg[6]==0x04199003 && w.written[1].arg[6]==0x44180014);
 }
+#include "yield_cases.hpp"
 void verify() {
     KeroseneAddonInfoV1 about{}; CHECK(info(&about)==KEROSENE_OK);
     CHECK(init(nullptr)!=KEROSENE_OK);
@@ -151,7 +152,7 @@ void verify() {
     CHECK(keys.empty() && !pageCount && !w.n);
     pass("missing hotkey support or truncated host interface refused without side effects");
     solo(); tick(400); CHECK(!w.n && !w.reads); pass("no automatic driving or task reads on idle solo load");
-    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.2.2"));
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.3.0-yield.2"));
     CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
     CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
     CHECK(w.calls==0 && !logCalls);
@@ -648,7 +649,9 @@ void verify() {
     pass("no internal polling during stable driving");
 }
 } // namespace
-int main() {
+int main(int argc,char** argv) {
+    const bool reference=argc==2 && !strcmp(argv[1],"--reference-yield1");
+    CHECK(reference || argc==1);
     const auto path=std::filesystem::absolute(L"..\\PartnerDrive.asi");
     const auto module=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     CHECK(module);
@@ -663,7 +666,14 @@ int main() {
         pressed=0; trigger=0;
         configure();
         std::printf("Kerosene %s / ViceHook %06X\n",host.kerosene_version,w.hookv);
-        verify(); shutdownAddon();
+        if (reference) {
+            KeroseneAddonInfoV1 about{};
+            CHECK(info(&about)==KEROSENE_OK && !strcmp(about.version,"1.3.0-yield.1"));
+        } else {
+            verify(); checkYield(); trafficTiming();
+        }
+        trafficLoad(reference);
+        shutdownAddon();
         CHECK(!logCalls && !w.unexpected);
     }
     FreeLibrary(module);
