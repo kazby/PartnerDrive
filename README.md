@@ -2,7 +2,13 @@
 
 在 GTA VI 故事模式里，坐在驾驶位就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。**进入终点时保留原版的最后一段转向。手动路点优先，未标点时尝试跟随任务导航。**
 
-**[1.3.0-yield.7 试用包](dist/PartnerDrive-1.3.0-yield.7.zip)**　·　[1.2.2 稳定版下载](https://github.com/kazby/PartnerDrive/raw/2a14747771b48a83504dfc2227358b69381b4e42/dist/PartnerDrive-1.2.2.zip)　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+**[1.3.0-yield.8 试用包](dist/PartnerDrive-1.3.0-yield.8.zip)**　·　[1.2.2 稳定版下载](https://github.com/kazby/PartnerDrive/raw/2a14747771b48a83504dfc2227358b69381b4e42/dist/PartnerDrive-1.2.2.zip)　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+
+## 船只接管和熄火恢复
+
+**1.3.0-yield.8** 改进了船只交接。按 L2、给油、转向或再次按启动键，插件会先让驾驶员结束操船任务，再连续两次核对手动操舵任务。若显示「未确认手动操船」，再按启动键可重试交还。
+
+行驶中的汽车、摩托和机动船在连续检测到熄火后会自动尝试点火，保留当前档位和路线。等红灯时只要发动机还在运行，就不会发出点火请求。游戏拒绝点火时会延长重试间隔。实测与模拟的范围见[核验记录](核验记录.md)。
 
 ## 自适应兼容
 
@@ -66,19 +72,19 @@ build.cmd test
 python -B tests\verify_catalog.py
 ```
 
-构建默认写入 `build`。模拟测试不运行游戏。请用 [SHA256SUMS.txt](SHA256SUMS.txt) 核对安装包和解压出的插件。此版 `PartnerDrive.asi` 的 SHA-256 为 `f8473ac857693bfa11e9a8f37dda87d117a88665aeb10bb0ae5239084af182c7`。
+构建默认写入 `build`。模拟测试不运行游戏。请用 [SHA256SUMS.txt](SHA256SUMS.txt) 核对安装包和解压出的插件。此版 `PartnerDrive.asi` 的 SHA-256 为 `6b1e64850fc839e3f6502867f73ea9971d3da2d7a6092099219913a669988bec`。
 
-[驾驶控制](src/controller.hpp) · [让行策略](src/yield_policy.hpp) · [车流控制](src/auto_yield.hpp) · [任务导航](src/navigation.hpp) · [任务分派](src/task_read.hpp) · [参数](src/profile.hpp) · [依赖与署名](SOURCES.md)
+[驾驶控制](src/controller.hpp) · [操舵与点火](src/recovery.hpp) · [让行策略](src/yield_policy.hpp) · [车流控制](src/auto_yield.hpp) · [任务导航](src/navigation.hpp) · [任务分派](src/task_read.hpp) · [参数](src/profile.hpp) · [依赖与署名](SOURCES.md)
 
 ## 历史快照
 
-[1.3.0-yield.2](https://github.com/kazby/PartnerDrive/tree/2118e2b4c735bd1b466c3fccf48530d417859f58) · [1.2.2](https://github.com/kazby/PartnerDrive/tree/2a14747771b48a83504dfc2227358b69381b4e42) · [1.2.1](https://github.com/kazby/PartnerDrive/tree/a05d4c0d29ea30a9f3f03d2f3f66aea86196c6fd) · [1.2.0](https://github.com/kazby/PartnerDrive/tree/5f290daf649db70afb57697d53d11c7ac4cb48a2) · [1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
+[1.3.0-yield.7](https://github.com/kazby/PartnerDrive/tree/6981f6a353e1ae965d7211c274977ed3e28f75da) · [1.3.0-yield.2](https://github.com/kazby/PartnerDrive/tree/2118e2b4c735bd1b466c3fccf48530d417859f58) · [1.2.2](https://github.com/kazby/PartnerDrive/tree/2a14747771b48a83504dfc2227358b69381b4e42) · [1.2.1](https://github.com/kazby/PartnerDrive/tree/a05d4c0d29ea30a9f3f03d2f3f66aea86196c6fd) · [1.2.0](https://github.com/kazby/PartnerDrive/tree/5f290daf649db70afb57697d53d11c7ac4cb48a2) · [1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
 
 旧版可在对应提交中查找插件或源码。回退前请核对该版本支持的 Kerosene 和 ViceHook 组合。
 
 ## English
 
-PartnerDrive 1.3.0-yield.7 checks the host API and available features at load time. It uses the original story-mode partner driving tasks on build 1794606036. After either road mode is confirmed, nearby drivers can move aside automatically. Same-direction drivers get a moving target at their own measured speed and normally stay aside until the player is more than eight metres ahead. Turns, slowdowns, takeover or a ten-second limit can end the request earlier. The game may still brake. The traffic loop distributes work across frames and skips the expensive story lookup. Starting or recovering a drive can still cause a short pause. No siren, flashing lights or extra installation is required. The optional crossing stop is off by default. A released driver may take a different route.
+PartnerDrive 1.3.0-yield.8 verifies manual steering after boat takeover and retries ignition after a confirmed stall in a car, motorcycle or powered boat. It checks the host API and available features at load time. It uses the original story-mode partner driving tasks on build 1794606036. After either road mode is confirmed, nearby drivers can move aside automatically. Same-direction drivers get a moving target at their own measured speed and normally stay aside until the player is more than eight metres ahead. Turns, slowdowns, takeover or a ten-second limit can end the request earlier. The game may still brake. The traffic loop distributes work across frames and skips the expensive story lookup. Starting or recovering a drive can still cause a short pause. No siren, flashing lights or extra installation is required. The optional crossing stop is off by default. A released driver may take a different route.
 
 Install only `PartnerDrive.asi` in the LARP `mods` directory. Free the built-in Auto Drive bindings first. Press **L** or **RB + D-pad Down**. A manual pin overrides mission GPS. Brake or steer to take over. Take over before reloading the plugin.
 

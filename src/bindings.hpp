@@ -29,10 +29,13 @@ inline constexpr uint64_t VEHICLE_482 = 0xB79C24D385DE0363ULL;
 inline constexpr uint64_t HAS_482 = 0xBCC93DCE29E0A883ULL;
 inline constexpr uint64_t STATE_482 = 0xC6FC12853E50A12CULL;
 inline constexpr uint64_t CLEAR_VEHICLE = 0x7283AAD6EBE439B3ULL;
+inline constexpr uint64_t CLEAR_PED_TASKS = 0xE9500D321E10C3EDULL;
 inline constexpr uint64_t IS_PED_SHOOTING = 0x32F80E5ECB9E97D7ULL;
 inline constexpr uint64_t IS_THIS_MODEL_A_BOAT = 0xA48BC4EA86630383ULL;
 inline constexpr uint64_t IS_PED_ON_ANY_BIKE = 0x94C74948338D2A83ULL;
 inline constexpr uint64_t START_ENGINE = 0x3465D18749B305EBULL;
+// The ViceHook SDK exposes this build's one-vehicle BOOL query without a name.
+inline constexpr uint64_t ENGINE_RUNNING = 0xD33613CFE552CF8AULL;
 // Vehicle model predicates for the current vehicle. MODEL_* labels are local.
 inline constexpr uint64_t IS_THIS_MODEL_A_TRAIN = 0x3E120E8B03F73707ULL;
 inline constexpr uint64_t MODEL_CLASS0 = 0x53852E42645E00E9ULL;

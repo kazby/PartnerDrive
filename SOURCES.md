@@ -4,6 +4,8 @@
 
 ## 构建和参考文件
 
+- yield.8 的船只交接参考 [Kerosene 0.14.5-alpha 结束驾驶](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/src/autodrive.cpp#L306-L314)的普通驾驶员任务清理方式。采用 [ViceHook SDK](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/sdk/vicehook/inc/natives.h#L6182) 的 `CLEAR_PED_TASKS` 和 [SET_VEHICLE_ENGINE_ON](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/sdk/vicehook/inc/natives.h#L7336)。发动机运行标志对应 SDK [未命名的单车布尔查询](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/sdk/vicehook/inc/natives.h#L12900)，用途对照 [VISE 对游戏 1.0.2.1 的车辆研究](https://github.com/letilav0/VISE/blob/76e5dab6a5d1f429a4323a86f4b5f10b5ce341d9/docs/re-deep/vehicle-physics-controls-1.0.2.1.md#L161-L162)。本插件使用原生接口，不读写动力系统内部字段。
+
 - yield.7 依据 [Kerosene 扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/include/kerosene_addon.h) 的表长度和主版本约定检查实际回调。ViceHook 的 [稳定性说明](https://github.com/0x000NULL/vicehook/blob/v0.29.2/STABILITY.md) 和 [导出清单](https://github.com/0x000NULL/vicehook/blob/v0.29.2/sdk/abi/exports.txt)说明了兼容范围和 gameFn 的起始版本。插件按 [getHookFeature 的定义](https://github.com/0x000NULL/vicehook/blob/v0.29.2/src/core.cpp#L2216) 在加载时核对所需功能。
 
 - yield.6 核对了 [Kerosene 0.14.5-alpha 的扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/include/kerosene_addon.h)和同标签下的 [ViceHook 0.29.2 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.5-alpha/sdk/vicehook)。项目仍使用随仓库提供的头文件和导入表。

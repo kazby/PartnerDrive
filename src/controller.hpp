@@ -1,6 +1,7 @@
 #pragma once
 #include "navigation.hpp"
 #include "auto_yield.hpp"
+#include "recovery.hpp"
 
 namespace pd {
 enum Mode { Idle, Coasting, Checking, Driving, Recovering, Parking, Releasing };
@@ -36,6 +37,8 @@ struct BoatMotion {
 };
 struct Controller {
     Mode mode{};
+    Ignition ignition{};
+    Helm helm{};
     way::Yield traffic{};
     void offerWay(const Scene& s) {
         if (mode==Driving && confirmed && (kind==Kind::Road || kind==Kind::Bike || isCycle()))
@@ -88,7 +91,8 @@ struct Controller {
     const char* ending{};
     void reportEnd(const char* why) {
         char message[192]{};
-        snprintf(message,sizeof message,"%s · 搭档任务已解除，请自行制动",why?why:"结束驾驶");
+        snprintf(message,sizeof message,"%s · %s，请自行制动",why?why:"结束驾驶",
+                 boatTask()?"已恢复手动操船":"搭档任务已解除");
         tell(message);
     }
     Path path{Path::Road};
@@ -115,6 +119,19 @@ struct Controller {
     }
     bool stillOurs() const {
         return owns(driveview::sample(driver,car)) && sameDriver(driver,car);
+    }
+    void checkEngine(const Scene& s) {
+        if (s.mission || s.left<5.f || !ignition.needsStart(car,now)) return;
+        // A script can take the wheel between samples, including another 482.
+        // Verify the full request only on a suspected stall. Never replace it.
+        if (!stillOurs() || invoke<Q>(id::GET_ENTITY_MODEL,car)!=model ||
+            invoke<U>(id::GET_ACTIVE_VEHICLE_MISSION_TYPE,car) || transitioning() ||
+            (api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE) || manual() ||
+            invoke<BOOL>(id::ENGINE_RUNNING,car)) {
+            ignition.low=false;
+            return;
+        }
+        ignition.start(car,now);
     }
     float closest{};
     bool custom{}, dirty{}, overridden{};
@@ -156,13 +173,75 @@ struct Controller {
         stoppingAt=lastBrake=stoppedCount=0; brakePos={}; previousValid=cruiseHint=false;
         lastShot=lastRecovery=recoveries=stuckSince=budgetAt=lostAt=noTargetAt=channel=routeAt=0;
         bestLength=0; nav={}; ending=nullptr;
+        ignition={}; helm={};
+    }
+    // Called only from the release and parking paths. Both require actual
+    // manual steering before reporting success or applying an arrival brake.
+    bool handBackHelm(const driveview::Snapshot& a) {
+        const bool ours=owns(a);
+        const bool empty=a.code==10;
+        const bool ready=a.playerControlled() && helm.matches(a);
+        if ((!a.code && !ours && !ready) || (empty && !helm.matches(a)) ||
+            !sameDriver(driver,car) || invoke<Q>(id::GET_ENTITY_MODEL,car)!=model ||
+            transitioning() || invoke<U>(id::GET_ACTIVE_VEHICLE_MISSION_TYPE,car)) {
+            idle(); tell("操船任务或驾驶位已改变，停止干预"); return false;
+        }
+        if (ready) {
+            // Wait one more frame window. A transient 550 can disappear
+            // when the game finishes retiring the pilot's old script task.
+            if (!helm.steering) {
+                helm.steering=true; due=now+120;
+                if (helm.pilotSent && ignition.enabled && !helm.powerChecked && now-helm.began<2000 &&
+                    !(api->get_state(ctx())&KEROSENE_STATE_CLEAN_MODE)) {
+                    helm.powerChecked=true;
+                    if (!invoke<BOOL>(id::ENGINE_RUNNING,car) && sameDriver(driver,car)) {
+                        ignition.start(car,now); helm.verifyIgnition=true; due=now+250;
+                    }
+                }
+                return false;
+            }
+            if (helm.verifyIgnition) {
+                helm.verifyIgnition=false;
+                if (!invoke<BOOL>(id::ENGINE_RUNNING,car)) {
+                    idle(); tell("已读到手动操舵任务，发动机仍未启动"); return false;
+                }
+            }
+            return true;
+        }
+        helm.steering=false;
+        if (now-helm.began>=2200) {
+            mode=Releasing; due=now+2000;
+            if (!helm.warned) {
+                helm.warned=true;
+                tell("未确认手动操船，请再按启动键或结束驾驶重试");
+            }
+            return false;
+        }
+        due=now+200;
+        if (ours && helm.matches(a) && !helm.pilotSent) {
+            // Same non-immediate, seated release as Kerosene Auto Drive.
+            invoke<void>(id::CLEAR_PED_TASKS,driver,FALSE,FALSE);
+            helm.pilotSent=true; helm.last=now;
+        } else if (ours && helm.matches(a) && !helm.hullSent && now-helm.last>=450) {
+            // The driver's exit can complete on a later frame. Only clear
+            // the hull if our exact destination/style/target still remains.
+            invoke<void>(id::CLEAR_VEHICLE,car);
+            helm.hullSent=true; helm.last=now;
+        } else if (empty && (helm.pilotSent || confirmed) && !helm.emptyRetried && now-helm.last>=450) {
+            // Empty is not manual. Allow one delayed seated reset only for
+            // the same pilot, hull and known trip, never for a foreign task.
+            invoke<void>(id::CLEAR_PED_TASKS,driver,FALSE,FALSE);
+            helm.pilotSent=helm.emptyRetried=true; helm.last=now;
+        }
+        return false;
     }
     void confirmRelease() {
         if (!sameDriver(driver,car)) { idle(); return; }
         auto a=driveview::sample(driver,car);
-        if (a.code==10 || a.playerControlled()) {
+        if (boatTask() ? handBackHelm(a) : (a.code==10 || a.playerControlled())) {
             const auto why=ending; idle(); return reportEnd(why);
         }
+        if (boatTask()) return;
         if (!a.code && !owns(a)) {
             idle(); return tell("车辆已有其他任务，停止干预");
         }
@@ -184,6 +263,15 @@ struct Controller {
         }
         ending=why;
         releases=0;
+        if (boatTask()) {
+            // Preserve the Checking state until ownership has been checked
+            // against the pre-change speed as well as the new request.
+            if (!helm.pending || helm.warned) helm.begin(now);
+            requested=recoveryArmed=false; traffic.reset(now);
+            if (handBackHelm(a)) { idle(); return reportEnd(why); }
+            if (mode!=Idle) mode=Releasing;
+            return;
+        }
         if (owns(a) && sameDriver(driver,car)) {
             invoke<void>(id::CLEAR_VEHICLE,car); ++releases;
         }
@@ -212,6 +300,7 @@ struct Controller {
     bool onWater() const { return boatTask() || kind==Kind::Boat || kind==Kind::Water; }
     bool inAirClass() const { return kind==Kind::Plane || kind==Kind::Rotor; }
     void start(bool accelerate=true,bool afterCoast=false) {
+        if (mode==Releasing && boatTask() && helm.warned) return stop("重试交还驾驶权");
         if (mode==Releasing) return tell("正在交还控制");
         if (mode!=Idle) return stop("再次按下启动键");
         Scene s{};
@@ -258,9 +347,12 @@ struct Controller {
             previousPitch=f.z; lastStep=lastAttitude=now;
             bicycleLimit=std::clamp(s.speed+.45f,1.7f,6.f); easing=false;
         } else if (boatTask()) {
-            if (!nativeExists(id::VESSEL_543)) return tell("此版本缺少船只搭档接口");
+            if (!nativeExists(id::VESSEL_543) || !nativeExists(id::CLEAR_PED_TASKS))
+                return tell("此版本缺少船只驾驶或交还接口");
+            helm={}; helm.expected=a.manual;
             if (kind!=Kind::Boat && kind!=Kind::Water) kind=Kind::Water;
         }
+        ignition.arm(kind,now);
         if ((kind==Kind::Boat || inAirClass()) && nativeExists(id::START_ENGINE))
             invoke<void>(id::START_ENGINE,s.car,TRUE,TRUE,FALSE);
         motion={}; headingAvailable=boatTask() && nativeExists(id::GET_ENTITY_FORWARD_VECTOR);
@@ -316,6 +408,7 @@ struct Controller {
         if (!cur.playerControlled()) {
             if (cur.code && now-lostAt<3600) { due=now+350; return; }
             if (cur.code && cur.code!=10) return stop("无法核对驾驶任务");
+            if (boatTask() && cur.code==10) return stop("操船任务中断");
             idle(); return tell("未确认手动驾驶权，已取消恢复");
         }
         if (now-budgetAt>=30000 || !budgetAt) { budgetAt=now; recoveries=0; }
@@ -342,8 +435,8 @@ struct Controller {
         bestLength=0; easing=false;
         send(true); tell("驾驶意外中断，正在恢复");
     }
-    // Arrival and explicit takeover are separate. Clear only the task we own.
-    // No persistent handbrake, no ped task reset and no stop command on manual input.
+    // Arrival and explicit takeover are separate. No persistent handbrake
+    // and no stop command on manual input. A boat also releases its pilot.
     void arrive(const Scene& s) {
         if (!confirmed || !autoStopAvailable() || !s.atWheel() || s.car!=car || s.me!=driver ||
             manual() || transitioning() || invoke<BOOL>(id::IS_ENTITY_IN_AIR,car))
@@ -353,7 +446,12 @@ struct Controller {
         if (!ours && !(a.playerControlled() || (a.code==10 && a.manual))) return stop("目标附近车辆任务改变");
         if (!sameDriver(driver,car) || manual()) return stop("手动接管");
         releases=0;
-        if (ours) { invoke<void>(id::CLEAR_VEHICLE,car); ++releases; }
+        if (boatTask()) {
+            helm.begin(now);
+            handBackHelm(a);
+            if (mode==Idle) return;
+        }
+        else if (ours) { invoke<void>(id::CLEAR_VEHICLE,car); ++releases; }
         else if (s.mission) { idle(); return tell("剧情已接管，停止干预"); }
         mode=Parking; requested=recoveryArmed=false; stoppedCount=0;
         traffic.reset(now);
@@ -368,7 +466,9 @@ struct Controller {
         if (now-stoppingAt>4500) return stop("未确认停稳");
         if (invoke<BOOL>(id::IS_ENTITY_IN_AIR,car)) return stop("载具已离地");
         const auto cur=driveview::sample(driver,car);
-        if (owns(cur)) {
+        if (boatTask()) {
+            if (!handBackHelm(cur)) return;
+        } else if (owns(cur)) {
             if (now-stoppingAt>1400) return stop("车辆任务仍在运行");
             if (releases<2 && now-stoppingAt>=450 && sameDriver(driver,car)) {
                 invoke<void>(id::CLEAR_VEHICLE,car); ++releases;
@@ -524,6 +624,7 @@ struct Controller {
             }
             return stop("路线长时间无进展");
         }
+        checkEngine(s);
         if (now<due && !changing && !ramp) return offerWay(s);
         // A highway bend can take us away from the destination in a straight
         // line. The active GPS length is a second, independent progress signal.
@@ -559,6 +660,7 @@ struct Controller {
         } else if (!has || state!=issued.mode) {
             traffic.reset(now);
             if (!has) return lost(s);
+            if (!s.mission && ignition.settling(now)) { due=now+250; return; }
             if (s.left<140.f || (closest<85.f && s.left<190.f)) {
                 // An active 482 can change its running state at a gate or turn.
                 // Let it complete the manoeuvre without clearing or restarting.

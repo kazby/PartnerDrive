@@ -140,6 +140,7 @@ void startFast() {
     CHECK(w.written[0].arg[6]==0x04199003 && w.written[1].arg[6]==0x44180014);
 }
 #include "yield_cases.hpp"
+#include "recovery_cases.hpp"
 void verify() {
     constexpr U rbDown=KEROSENE_PAD_RB|KEROSENE_PAD_DOWN;
     KeroseneAddonInfoV1 about{}; CHECK(info(&about)==KEROSENE_OK);
@@ -230,7 +231,7 @@ void verify() {
     }
     pass("missing either entity helper prevents dispatch before the vehicle task is changed");
     solo();
-    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.3.0-yield.7"));
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.3.0-yield.8"));
     CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
     CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
     CHECK(w.calls==0 && !logCalls);
@@ -751,7 +752,7 @@ int main(int argc,char** argv) {
             KeroseneAddonInfoV1 about{};
             CHECK(info(&about)==KEROSENE_OK && !strcmp(about.version,"1.3.0-yield.1"));
         } else if (!reference4) {
-            verify(); checkYield(); checkMovingGoal(); trafficTiming();
+            verify(); checkHandoff(); checkIgnition(); checkYield(); checkMovingGoal(); trafficTiming();
         }
         if (!reference) passingTrajectories(reference4);
         if (!reference4) trafficLoad(reference);

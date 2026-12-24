@@ -86,7 +86,7 @@ bool setup() {
         !row("加速出发","使用搭档加速档。行驶中可启动，踩着油门时请在 5 秒内松开。自动停车时也能接管。",start) ||
         !row("普通出发","使用普通档出发。手动标点优先，取消标点可切回任务导航。",normal) ||
         !row("切换普通和加速","行驶中切换。自行车两档都按车速渐进提速。",change) ||
-        !row("结束驾驶","交还驾驶权。也可踩刹车、给油或转向接管。车辆仍有惯性，请自行制动。",stop) ||
+        !row("结束驾驶","刹车、给油或转向也可接管。船只会核对手动操舵任务。接管后仍有惯性，请自行制动。",stop) ||
         !api->add_link(ctx(),page,"自定义按键","选一项后按键盘键或同时按两个手柄键。单按 R1 仍可开火。请避开油门、刹车和转向。",shortcuts) ||
         !remember(api->add_toggle(ctx(),page,"自定义巡航时速","两档设置对所有载具生效，换船前请留意。关闭后恢复对应目标。",0,custom,nullptr)) ||
         !remember(api->add_int(ctx(),page,"加速档时速","启用自定义后生效。自行车上限 21.6 km/h。实际速度由游戏决定。",288,10,360,1,"%d km/h",fastSpeed,nullptr)) ||
@@ -107,14 +107,14 @@ bool setup() {
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.3.0-yield.7", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.3.0-yield.8", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶");
-    snprintf(out->version,sizeof out->version,"1.3.0-yield.7");
+    snprintf(out->version,sizeof out->version,"1.3.0-yield.8");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {

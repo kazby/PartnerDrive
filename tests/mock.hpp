@@ -53,6 +53,9 @@ struct World {
     int length{1850},navReads{},headers[3]{};
     Gps routes[3]{};
     int category=-1, engines{};
+    bool engineOn=true, refuseIgnition{}, relightDuringRead{}, dismountDuringRead{}, restoreState{};
+    int engineReads{}, pilotClears{}, hullClears{};
+    bool leaveBoatEmpty{}, holdPilot{}, cutBoatPower{}, keepBoatEmpty{};
     U catalogMask{};
     bool unseated{};
     U mission=0;

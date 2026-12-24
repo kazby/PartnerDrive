@@ -295,8 +295,20 @@ MOCK_API Q* nativeCall() {
     case IS_WAYPOINT_ACTIVE: require(0); return result(int(w.active));
     case _GET_WAYPOINT_COORDS: require(0); return result(w.wp);
     case GET_ACTIVE_VEHICLE_MISSION_TYPE: require(2); return result(w.mission);
+    case ENGINE_RUNNING: {
+        require(2);
+        if (p!=w.car || r.id==w.unavailable) std::abort();
+        ++w.engineReads;
+        const bool current=w.engineOn;
+        if (w.relightDuringRead) w.engineOn=true;
+        if (w.dismountDuringRead) w.unseated=true;
+        return result(int(current));
+    }
     case START_ENGINE: require(5);
-        if (p!=w.car || !a[2] || !a[3] || a[4]) std::abort();
+        if (p!=w.car || a[2]!=1 || a[3]!=1 || a[4] || w.driver!=w.me || w.unseated ||
+            w.mission || w.faded || w.switching || r.id==w.unavailable) std::abort();
+        if (!w.refuseIgnition) w.engineOn=true;
+        if (w.restoreState && w.engineOn) w.state=w.requestMode;
         ++w.engines; return result(0);
     case MODEL_CLASS0: require(1); return result(int(a[0]<301 || a[0]>305));
     case MODEL_CLASS1: case MODEL_CLASS2: case MODEL_CLASS5: require(1); return result(0);
@@ -324,8 +336,25 @@ MOCK_API Q* nativeCall() {
         if (w.react) { w.taskKind=0x040c01e2; w.destination=wp; w.style=U(a[6]); w.speed=U(a[5]); w.state=U(a[2]); }
         break;
     }
+    case CLEAR_PED_TASKS: {
+        require(4);
+        if (p!=w.driver || p!=w.me || a[2] || a[3] || w.unseated || w.mission ||
+            w.switching || w.faded || w.category<9 || w.category>11 ||
+            (w.taskKind && (w.taskKind&2047)!=543) || r.id==w.unavailable) std::abort();
+        ++w.pilotClears;
+        if (w.cutBoatPower) w.engineOn=false;
+        if (!w.preventRelease && !(w.holdPilot && w.taskKind)) {
+            w.taskKind=w.keepBoatEmpty || (w.leaveBoatEmpty && w.pilotClears==1)?0u:550u;
+            w.style=w.speed=w.state=0;
+        }
+        break;
+    }
     case CLEAR_VEHICLE: require(2);
         if (p!=w.car || w.driver!=w.me || ((w.taskKind&2047)!=482 && (w.taskKind&2047)!=543)) std::abort();
+        ++w.hullClears;
+        if (!w.preventRelease && (w.taskKind&2047)==543 && (w.leaveBoatEmpty || w.keepBoatEmpty)) {
+            w.taskKind=w.style=w.speed=w.state=0; break;
+        }
         if (!w.preventRelease) { constexpr U factory[]={548,551,548,554,0,552,552,549,549,550,550,550,553,553,553};
             w.taskKind=w.category>=0 && w.category<15 ? factory[w.category] : (w.bike || w.model==301)?549:548; w.mission=w.style=w.speed=w.state=0; } break;
     default: ++w.unexpected; std::abort();
