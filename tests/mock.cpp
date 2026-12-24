@@ -16,6 +16,8 @@ static void getHandle(void* entity,Entity* output,int mode) {
     *output=w.view==3?Vehicle{}:w.car;
 }
 MOCK_API void* gameFn(const char* n) {
+    if ((w.view==4 && !std::strcmp(n,"entity.ref")) ||
+        (w.view==5 && !std::strcmp(n,"entity.handle"))) return nullptr;
     if (std::strcmp(n,"entity.ref")==0) return reinterpret_cast<void*>(resolvePed);
     if (std::strcmp(n,"entity.handle")==0) return reinterpret_cast<void*>(getHandle);
     return nullptr;
@@ -155,6 +157,10 @@ MOCK_API BOOL memRead(const void* address,void* out,size_t size) {
 MOCK_API World* pd_test_world() { return &w; }
 MOCK_API U getGameVersion() { return w.game; }
 MOCK_API U getHookVersion() { return w.hookv; }
+MOCK_API int getHookFeature(const char* name) {
+    ++w.featureCalls;
+    return w.unavailableFeature && !std::strcmp(name,w.unavailableFeature) ? w.featureStatus : 1;
+}
 MOCK_API bool gameStoryKnown() { return w.story; }
 MOCK_API BOOL getFlowState(int* out) { ++w.flowCalls; out[0]=!w.stopped; out[1]=w.free; out[2]=w.busy; out[3]=1; return w.readFlow; }
 MOCK_API BOOL nativeExists(Q i) { return i!=w.unavailable; }
@@ -222,7 +228,7 @@ MOCK_API Q* nativeCall() {
             require(7); verifyNpcTask();
             if (a[5]!=0x104083 || a[6]) std::abort();
             o.wanderSpeed=std::bit_cast<float>(U(a[4]));
-            if (!(o.wanderSpeed>=10)) std::abort();
+            if (!(o.wanderSpeed>0.f) || !std::isfinite(o.wanderSpeed)) std::abort();
             ++o.returns; ++w.region.returns; return result(0);
         case TASK_VEHICLE_TEMP_ACTION:
             require(6); verifyNpcTask(); if (a[4]!=27 || a[5]!=8000) std::abort();

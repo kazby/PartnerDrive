@@ -51,8 +51,27 @@ Key keys[] = {
 void KEROSENE_CALL hotkey(void* user,KeroHotkey,U event) {
     if (user && event==KEROSENE_HOTKEY_DOWN) static_cast<Key*>(user)->action(nullptr);
 }
+// The Kerosene release number is independent of the addon ABI. The table
+// grows at its end within ABI 1.x. Check its size before reading any fields.
+bool compatibleHost(const KeroseneApiV1* t) {
+    return t && KEROSENE_API_HAS(t,pad_state) &&
+        t->abi_major==1 && t->abi_minor>=3 && t->game_build==build &&
+        t->register_tick && t->menu_create && t->add_action && t->add_toggle &&
+        t->add_int && t->add_link && t->add_info && t->notify && t->subscribe &&
+        t->get_state && t->item_set_saved && t->model_key && t->register_hotkey &&
+        t->add_hotkey_row && t->key_state && t->pad_state;
+}
+// Check the loaded bridge once per addon load. A present export may be
+// unavailable on this game. Only 1 means usable (0 disabled, -1 absent).
+bool compatibleBridge() {
+    if (!supportedHookApi(getHookVersion())) return false;
+    for (const char* name:{"getHookVersion","getGameVersion","gameStoryKnown",
+         "nativeInit","nativePush64","nativeCall","nativeExists","getFlowState",
+         "getGameImage","gameFn","memRead"})
+        if (getHookFeature(name)!=1) return false;
+    return getGameVersion()==build && gameStoryKnown();
+}
 bool setup() {
-    for (const auto& binding: id::required) if (!nativeExists(binding.value)) return false;
     const auto page=api->menu_create(ctx(),"搭档驾驶");
     const auto shortcuts=api->menu_create(ctx(),"自定义按键");
     if (!page || !shortcuts || api->register_tick(ctx(),tick,nullptr)!=KEROSENE_OK ||
@@ -73,7 +92,7 @@ bool setup() {
         !remember(api->add_int(ctx(),page,"加速档时速","启用自定义后生效。自行车上限 21.6 km/h。实际速度由游戏决定。",288,10,360,1,"%d km/h",fastSpeed,nullptr)) ||
         !remember(api->add_int(ctx(),page,"普通档时速","启用自定义后生效。自行车上限 21.6 km/h。实际速度由游戏决定。",126,10,360,1,"%d km/h",slowSpeed,nullptr))) return false;
     if (c.traffic.available &&
-        !remember(api->add_toggle(ctx(),page,"智驾自动让行","公路两档均生效。前车靠边，对向车减速靠右。接管后让司机回到普通车流。",1,autoYield,nullptr))) return false;
+        !remember(api->add_toggle(ctx(),page,"智驾自动让行","同向前车按原速靠边，停车时等它自行起步。对向车减速靠右。实际车速由游戏控制。",1,autoYield,nullptr))) return false;
     if (c.traffic.canCross &&
         !remember(api->add_toggle(ctx(),page,"横向来车让行","实验选项。开启智驾自动让行后，请即将横穿路线的车辆短暂停车。默认关闭。",0,crossingYield,nullptr))) return false;
     for (auto& key:keys) {
@@ -88,23 +107,22 @@ bool setup() {
 }
 } // namespace pd
 
-KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.3.0-yield.2", 3);
+KEROSENE_ADDON_MANIFEST("local.partnerdrive", "搭档驾驶", "1.3.0-yield.7", 3);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     if (!out) return KEROSENE_BAD_ARG;
     out->abi_major=1; out->abi_minor=3; out->flags=0;
     snprintf(out->id,sizeof out->id,"local.partnerdrive");
     snprintf(out->name,sizeof out->name,"搭档驾驶");
-    snprintf(out->version,sizeof out->version,"1.3.0-yield.2");
+    snprintf(out->version,sizeof out->version,"1.3.0-yield.7");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* table) {
     using namespace pd;
-    if (!table || table->abi_major!=1 || table->abi_minor<3 || !KEROSENE_API_HAS(table,pad_state) ||
-        !table->add_link || !table->item_set_saved || !table->register_hotkey || !table->add_hotkey_row ||
-        !supportedPair(table->kerosene_major,table->kerosene_minor,table->kerosene_patch,getHookVersion()) ||
-        table->game_build!=build || getGameVersion()!=build || !gameStoryKnown())
+    if (!compatibleHost(table) || !compatibleBridge())
         return KEROSENE_UNSUPPORTED_ABI;
+    for (const auto& binding:id::required)
+        if (!nativeExists(binding.value)) return KEROSENE_ERROR;
     api=table; c=Controller{}; driveview::symbols={};
     c.fireQuery=nativeExists(id::IS_PED_SHOOTING);
     c.traffic.init();

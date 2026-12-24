@@ -12,18 +12,14 @@ namespace pd {
 using U = uint32_t;
 using Q = uint64_t;
 constexpr U build = 1794606036u;
-constexpr U hook = 0x001400u, hook27 = 0x001b00u, hook281 = 0x001c01u;
-// Keep the three checked Kerosene distributions distinct. A mismatched DLL
-// or a new game build must never inherit a previous task layout implicitly.
-constexpr bool supportedPair(U major,U minor,U patch,U vicehook) {
-    return major==0 && minor==14 &&
-           ((patch==0 && vicehook==hook) || (patch==1 && vicehook==hook27) ||
-            (patch==2 && vicehook==hook281));
+// ViceHook encodes versions as 0xMMmmpp. gameFn arrived in 0.20.0.
+// Upstream STABILITY.md covers the public exports through 1.x only.
+// The game build and the task layout are checked independently.
+constexpr bool supportedHookApi(U version) {
+    return version>=0x001400u && version<0x020000u;
 }
-static_assert(supportedPair(0,14,0,hook) && supportedPair(0,14,1,hook27));
-static_assert(!supportedPair(0,14,0,hook27) && !supportedPair(0,14,1,hook));
-static_assert(supportedPair(0,14,2,hook281) && !supportedPair(0,14,2,hook27) &&
-              !supportedPair(0,14,1,hook281) && !supportedPair(0,14,3,hook281));
+static_assert(!supportedHookApi(0x0013ffu) && supportedHookApi(0x001400u) &&
+              supportedHookApi(0x010000u) && !supportedHookApi(0x020000u));
 constexpr U taskType = 482u, vesselType=543u;
 enum class Path { Road, Boat, ByClass, Bicycle };
 inline Path originalPath(U cls) {

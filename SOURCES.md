@@ -4,6 +4,10 @@
 
 ## 构建和参考文件
 
+- yield.7 依据 [Kerosene 扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/include/kerosene_addon.h) 的表长度和主版本约定检查实际回调。ViceHook 的 [稳定性说明](https://github.com/0x000NULL/vicehook/blob/v0.29.2/STABILITY.md) 和 [导出清单](https://github.com/0x000NULL/vicehook/blob/v0.29.2/sdk/abi/exports.txt)说明了兼容范围和 gameFn 的起始版本。插件按 [getHookFeature 的定义](https://github.com/0x000NULL/vicehook/blob/v0.29.2/src/core.cpp#L2216) 在加载时核对所需功能。
+
+- yield.6 核对了 [Kerosene 0.14.5-alpha 的扩展接口](https://github.com/ACDevkit/Kerosene/blob/v0.14.5-alpha/include/kerosene_addon.h)和同标签下的 [ViceHook 0.29.2 SDK](https://github.com/ACDevkit/Kerosene/tree/v0.14.5-alpha/sdk/vicehook)。项目仍使用随仓库提供的头文件和导入表。
+
 - [ViceHook 0.28.1 的事件实现](https://github.com/0x000NULL/vicehook/blob/v0.28.1/src/events.cpp#L101-L106)说明查询剧情状态会遍历脚本堆。[getFlowState 的实现](https://github.com/0x000NULL/vicehook/blob/v0.28.1/src/flow.cpp#L1151-L1164)要求在脚本线程上调用。yield.2 只在接入和尝试重新接入时核对，日常让行使用当帧的驾驶任务、司机、车辆和转场状态。
 - [Kerosene 0.14.2-alpha 的耗时统计](https://github.com/ACDevkit/Kerosene/blob/v0.14.2-alpha/src/addons.cpp#L422-L429)限制同一插件每 10 秒最多写一条慢回调记录。实际回调频率由游戏和插件决定。
 
@@ -14,6 +18,8 @@
 - [ScriptHook VI NativeDB](https://github.com/modpapi/scripthook-vi) 采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。[接口常量表](src/bindings.hpp)从 [SDK 的 natives.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.0-alpha/sdk/vicehook/inc/natives.h) 选取名称和 64 位标识并重排，已在新 SDK 中核对。实体按 [types.h](https://github.com/ACDevkit/Kerosene/blob/v0.14.1-alpha/sdk/vicehook/inc/types.h) 以两个单元传递。
 
 ## 自动让行的移植与许可
+
+- [VISE 1.0.2.1 驾驶任务记录](https://github.com/letilav0/VISE/blob/5f08670876891d680828b344b8e0f765ee5199f9/docs/re-deep/vehicles-driving-traffic-1.0.2.1.md#L64-L75)记录过通过多次更新前向目标让司机跟随移动目标的实测。该实测的目标轨迹和更新频率与本插件不同。yield.4 自行实现固定横向参考线、原速请求和分帧更新。yield.5 将横向让开与玩家超过前车分开判断，延后恢复巡航。SirenMod 的固定点和减速比例继续用于对向车。
 
 - [SirenMod 2.0.0 的 SirenYield](https://github.com/Doffo-1/SirenMod/blob/945fe8091ef452d3b31d13ef4993e0ff5eb2bcc4/siren_yield.cpp) 和[默认参数](https://github.com/Doffo-1/SirenMod/blob/945fe8091ef452d3b31d13ef4993e0ff5eb2bcc4/config.h#L84-L118)为本版让行逻辑的直接来源。版权归 Doffo-1，2026 年，[MIT 许可与署名](vendor/licenses/SirenMod.txt)。
 - 上游为 nilszh 的 [Make Way 1.0](https://github.com/nilszh/make-way/blob/e8dff168ad911aface1ec9c72e2892616513a2ec/scripts/siren-yield.luau)，2026 年，[MIT 许可](vendor/licenses/MakeWay.txt)。两个许可均作为资源嵌入 ASI，也随安装包提供。

@@ -30,9 +30,23 @@ std::map<U,KeroHotkeyDescV1> keys;
 std::string note;
 std::map<std::string,KeroIntFn> items;
 U pageCount{},shortcutRows{},shortcutLinks{},savedCount{},logCalls{},menuState{};
-U pressed{}, testedPatch{};
-constexpr U testedHooks[]={0x001400u,0x001b00u,0x001c01u};
-constexpr const char* testedVersions[]={"0.14.0-alpha","0.14.1-alpha","0.14.2-alpha"};
+U pressed{};
+struct TestHost {
+    U major,minor,patch,hookVersion;
+    const char* version;
+    U abiMinor=3;
+    bool synthetic=false;
+};
+constexpr TestHost combinations[]={
+    {0,14,0,0x001400u,"0.14.0-alpha"}, {0,14,1,0x001b00u,"0.14.1-alpha"},
+    {0,14,2,0x001c01u,"0.14.2-alpha"}, {0,14,5,0x001d02u,"0.14.5-alpha"},
+    // Synthetic inputs, not release claims. Exercise updates independently.
+    {0,14,6,0x001d02u,"0.14.6-test",3,true},
+    {0,14,5,0x001e00u,"0.14.5-alpha",3,true},
+    {0,15,0,0x001e01u,"0.15.0-test",4,true},
+    {1,0,0,0x010000u,"1.0.0-test",4,true}
+};
+TestHost tested{};
 float trigger{};
 int countTests{};
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAIL line %d: %s. last notice: %s\n",__LINE__,#x,note.c_str()); \
@@ -42,10 +56,11 @@ void pass(const char* label) {
     std::printf("PASS %02d %s\n",countTests,label);
 }
 void configure() {
-    host={}; host.size=sizeof host; host.abi_major=1; host.abi_minor=3;
-    host.game_build=build; host.kerosene_minor=14; host.kerosene_patch=testedPatch;
-    host.kerosene_version=testedVersions[testedPatch];
-    w.hookv=testedHooks[testedPatch];
+    host={}; host.size=sizeof host; host.abi_major=1; host.abi_minor=tested.abiMinor;
+    host.game_build=build; host.kerosene_major=tested.major;
+    host.kerosene_minor=tested.minor; host.kerosene_patch=tested.patch;
+    host.kerosene_version=tested.version;
+    w.hookv=tested.hookVersion;
     host.menu_create=[](void*,const char* name)->U{
         CHECK(!strcmp(name,pageCount?"自定义按键":"搭档驾驶")); return ++pageCount;
     };
@@ -106,10 +121,10 @@ void keyPress(U vk,U mods=0) {
     }
     tick(); pressed=0; tick();
 }
-void reset() {
-    shutdownAddon(); CHECK(!logCalls); w=World{}; w.hookv=testedHooks[testedPatch]; items.clear(); actions.clear(); keys.clear(); note.clear(); pressed=0; trigger=0;
+void reset(const KeroseneApiV1* table=&host) {
+    shutdownAddon(); CHECK(!logCalls); w=World{}; w.hookv=tested.hookVersion; items.clear(); actions.clear(); keys.clear(); note.clear(); pressed=0; trigger=0;
     menuState=pageCount=shortcutRows=shortcutLinks=savedCount=0;
-    CHECK(init(&host)==0); CHECK(actions.size()==4 && items.size()==5 && keys.size()==4);
+    CHECK(init(table)==0); CHECK(actions.size()==4 && items.size()==5 && keys.size()==4);
     CHECK(pageCount==2 && shortcutLinks==1 && shortcutRows==4 && savedCount==5);
     tick();
 }
@@ -126,38 +141,100 @@ void startFast() {
 }
 #include "yield_cases.hpp"
 void verify() {
+    constexpr U rbDown=KEROSENE_PAD_RB|KEROSENE_PAD_DOWN;
     KeroseneAddonInfoV1 about{}; CHECK(info(&about)==KEROSENE_OK);
     CHECK(init(nullptr)!=KEROSENE_OK);
     host.game_build++; CHECK(init(&host)!=0); host.game_build--;
     w.story=false; CHECK(init(&host)!=0); w.story=true;
-    w.hookv++; CHECK(init(&host)!=0); w.hookv--;
-    w.unavailable=id::VEHICLE_482; CHECK(init(&host)!=0); w.unavailable=0;
-    pass("wrong game, host, hook, story or missing native refused");
-    for (U other=0;other<3;++other) if (other!=testedPatch) {
-        host.kerosene_patch=other;
-        host.kerosene_version=testedVersions[other];
+    w.game++; CHECK(init(&host)!=0); w.game--;
+    for (U version:{0u,0x0013ffu,0x020000u,0xffffffffu}) {
+        w.hookv=version;
         CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
     }
-    host.kerosene_patch=3; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
-    host.kerosene_version=testedVersions[testedPatch];
-    host.kerosene_patch=testedPatch;
-    host.kerosene_minor=15; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.kerosene_minor=14;
-    host.abi_minor=2; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.abi_minor=3;
-    CHECK(keys.empty() && !pageCount && !w.n && !w.calls);
-    pass("mismatched hook, unverified 0.14.3, 0.15.0 or ABI 1.2 refused before registration");
-    const auto reg=host.register_hotkey;
-    host.register_hotkey=nullptr; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.register_hotkey=reg;
-    const U fullSize=host.size;
-    host.size=offsetof(KeroseneApiV1,pad_state); CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.size=fullSize;
-    CHECK(keys.empty() && !pageCount && !w.n);
-    pass("missing hotkey support or truncated host interface refused without side effects");
-    solo(); tick(400); CHECK(!w.n && !w.reads); pass("no automatic driving or task reads on idle solo load");
-    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.3.0-yield.2"));
+    w.hookv=tested.hookVersion;
+    pass("wrong game build from either side, unknown story layout or incompatible ViceHook API refused");
+    for (const auto& binding:id::required) {
+        w.unavailable=binding.value;
+        CHECK(init(&host)==KEROSENE_ERROR);
+    }
+    w.unavailable=0;
+    CHECK(!pageCount && !shortcutRows && !w.calls && !w.reads);
+    pass("each required native is checked before UI registration");
+    for (const char* fn:{"nativeInit","nativePush64","nativeCall","nativeExists",
+             "getGameVersion","getHookVersion","gameStoryKnown","getFlowState",
+             "getGameImage","gameFn","memRead"}) {
+        w.unavailableFeature=fn;
+        for (int code:{-1,0,2}) {
+            w.featureStatus=code;
+            CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
+        }
+    }
+    w.unavailableFeature=nullptr;
+    CHECK(!pageCount && !shortcutRows && !w.calls && !w.reads);
+    pass("an unavailable, disabled or ambiguous ViceHook capability refuses initialization");
+    const int featureCalls=w.featureCalls;
+    for (U major:{0u,2u}) {
+        host.abi_major=major;
+        CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
+    }
+    host.abi_major=1;
+    host.abi_minor=2; CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI); host.abi_minor=tested.abiMinor;
+    constexpr U needed=offsetof(KeroseneApiV1,pad_state)+sizeof(host.pad_state);
+    for (U size:{0u,4u,needed-1}) {
+        host.size=size;
+        CHECK(init(&host)==KEROSENE_UNSUPPORTED_ABI);
+    }
+    host.size=sizeof host;
+    CHECK(!pageCount && w.featureCalls==featureCalls);
+    pass("a different addon ABI major, ABI 1.2 or even one missing byte rejects the table before bridge calls");
+    auto omit=[](auto member){
+        auto copy=host;
+        copy.*member=nullptr;
+        CHECK(init(&copy)==KEROSENE_UNSUPPORTED_ABI);
+    };
+    omit(&KeroseneApiV1::menu_create); omit(&KeroseneApiV1::register_tick);
+    omit(&KeroseneApiV1::add_action); omit(&KeroseneApiV1::add_toggle);
+    omit(&KeroseneApiV1::add_int); omit(&KeroseneApiV1::add_link);
+    omit(&KeroseneApiV1::add_info); omit(&KeroseneApiV1::notify);
+    omit(&KeroseneApiV1::subscribe); omit(&KeroseneApiV1::get_state);
+    omit(&KeroseneApiV1::item_set_saved); omit(&KeroseneApiV1::model_key);
+    omit(&KeroseneApiV1::register_hotkey); omit(&KeroseneApiV1::add_hotkey_row);
+    omit(&KeroseneApiV1::key_state); omit(&KeroseneApiV1::pad_state);
+    CHECK(!pageCount && keys.empty() && !w.n && !w.calls && w.featureCalls==featureCalls);
+    pass("every required Kerosene callback is checked before registering pages, keys or ticks");
+    host.size=needed; host.kerosene_version=nullptr;
+    solo(); CHECK(w.featureCalls==11); tick(400);
+    CHECK(!w.n && !w.reads && !w.calls && w.featureCalls==11);
+    host.kerosene_version=tested.version; host.size=sizeof host;
+    pass("the exact table prefix suffices without a release label and idle never repeats the probes");
+    {
+        struct ExtendedHost {
+            KeroseneApiV1 table;
+            std::array<uint8_t,128> extension;
+        } extended{host,{}};
+        extended.table.size=sizeof extended;
+        extended.table.abi_minor=host.abi_minor+1;
+        extended.extension.fill(0x5a);
+        const auto untouched=extended.extension;
+        reset(&extended.table);
+        w.taskKind=548; chord(rbDown); tick(30);
+        CHECK(w.n==2 && w.state==3 && !w.region.halts);
+        w.brake=.8f; tick(); CHECK(w.taskKind==548);
+        tick(16); shutdownAddon();
+        CHECK(w.featureCalls==11 && extended.extension==untouched);
+    }
+    pass("larger ABI 1.x table keeps the original drive and L2 without probing again or writing the new tail");
+    for (int missing:{4,5}) {
+        solo(); w.view=missing; hit(1); tick(20);
+        CHECK(!w.n && !w.region.scans && w.featureCalls==11);
+    }
+    pass("missing either entity helper prevents dispatch before the vehicle task is changed");
+    solo();
+    CHECK(!strcmp(about.id,"local.partnerdrive") && !strcmp(about.version,"1.3.0-yield.7"));
     CHECK(actions.contains("加速出发") && actions.contains("普通出发") && actions.contains("切换普通和加速") && actions.contains("结束驾驶"));
     CHECK(items.contains("自定义巡航时速") && items.contains("加速档时速") && items.contains("普通档时速"));
     CHECK(w.calls==0 && !logCalls);
     pass("release UI has no observation or debug actions; idle is silent and does not call game natives");
-    constexpr U rbDown=KEROSENE_PAD_RB|KEROSENE_PAD_DOWN;
     constexpr U rightSquare=KEROSENE_PAD_X|KEROSENE_PAD_RIGHT;
     constexpr U oldToggle=KEROSENE_PAD_R3|KEROSENE_PAD_RIGHT;
     CHECK(!strcmp(keys.at('L').id,"start") && !keys.at('L').mods && keys.at('L').pad==rbDown);
@@ -651,7 +728,8 @@ void verify() {
 } // namespace
 int main(int argc,char** argv) {
     const bool reference=argc==2 && !strcmp(argv[1],"--reference-yield1");
-    CHECK(reference || argc==1);
+    const bool reference4=argc==2 && !strcmp(argv[1],"--reference-yield4");
+    CHECK(reference || reference4 || argc==1);
     const auto path=std::filesystem::absolute(L"..\\PartnerDrive.asi");
     const auto module=LoadLibraryExW(path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     CHECK(module);
@@ -660,19 +738,23 @@ int main(int argc,char** argv) {
     shutdownAddon=std::bit_cast<KeroseneAddonShutdownFn>(GetProcAddress(module,"kerosene_addon_shutdown"));
     CHECK(info && init && shutdownAddon && GetProcAddress(module,"kerosene_addon_manifest"));
     std::puts("OFFLINE ONLY: actual ASI / simulated Kerosene host and mock ViceHook / synthetic events");
-    for (testedPatch=0;testedPatch<=2;++testedPatch) {
+    for (const auto& pair:combinations) {
+        if ((reference || reference4) && (pair.synthetic || pair.patch>2)) continue;
+        tested=pair;
         w=World{}; items.clear(); keys.clear(); actions.clear(); note.clear();
         menuState=pageCount=shortcutRows=shortcutLinks=savedCount=0;
         pressed=0; trigger=0;
         configure();
-        std::printf("Kerosene %s / ViceHook %06X\n",host.kerosene_version,w.hookv);
+        std::printf("Kerosene %s / ViceHook %06X / ABI 1.%u%s\n",host.kerosene_version,w.hookv,
+                    host.abi_minor,pair.synthetic?" (synthetic)":"");
         if (reference) {
             KeroseneAddonInfoV1 about{};
             CHECK(info(&about)==KEROSENE_OK && !strcmp(about.version,"1.3.0-yield.1"));
-        } else {
-            verify(); checkYield(); trafficTiming();
+        } else if (!reference4) {
+            verify(); checkYield(); checkMovingGoal(); trafficTiming();
         }
-        trafficLoad(reference);
+        if (!reference) passingTrajectories(reference4);
+        if (!reference4) trafficLoad(reference);
         shutdownAddon();
         CHECK(!logCalls && !w.unexpected);
     }

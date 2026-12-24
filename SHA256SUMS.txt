@@ -1,2 +1,2 @@
-2bdc234c9bbe14ac11d9d5fc4bab02d649b6a97c8643718ba2a3f41d3cb4fe42  PartnerDrive.asi
-32ecdf2e8c1efa37319d406a6d5ca4b6c4a27ef63efe674c41f2f86b96d2ab53  dist/PartnerDrive-1.3.0-yield.2.zip
+f8473ac857693bfa11e9a8f37dda87d117a88665aeb10bb0ae5239084af182c7  PartnerDrive.asi
+988b0468e9c49a8cf00a991fa9634e7b4484e6452edc85a1500807dd5709933a  dist/PartnerDrive-1.3.0-yield.7.zip

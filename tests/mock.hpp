@@ -44,7 +44,9 @@ struct Surroundings {
 };
 struct World {
     Surroundings region{};
-    U game=build, hookv=hook;
+    U game=build, hookv=0x001400u;
+    const char* unavailableFeature{};
+    int featureStatus{}, featureCalls{};
     bool story=true, free=true, readFlow=true, active=true, dead=false, react=true;
     int wanted{}, count=1, passengerSeat=0;
     bool missedPredicate{}, busy{}, faded{}, switching{}, stopped{}, badGps{}, blip{};

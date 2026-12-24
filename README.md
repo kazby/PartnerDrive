@@ -2,9 +2,15 @@
 
 在 GTA VI 故事模式里，坐在驾驶位就能调用原版搭档的普通或加速驾驶任务。可以单人出发，也可以带乘客。启动、切档和接管都由玩家控制。**进入终点时保留原版的最后一段转向。手动路点优先，未标点时尝试跟随任务导航。**
 
-**[1.3.0-yield.2 试用包](dist/PartnerDrive-1.3.0-yield.2.zip)**　·　[1.2.2 稳定版下载](https://github.com/kazby/PartnerDrive/raw/2a14747771b48a83504dfc2227358b69381b4e42/dist/PartnerDrive-1.2.2.zip)　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+**[1.3.0-yield.7 试用包](dist/PartnerDrive-1.3.0-yield.7.zip)**　·　[1.2.2 稳定版下载](https://github.com/kazby/PartnerDrive/raw/2a14747771b48a83504dfc2227358b69381b4e42/dist/PartnerDrive-1.2.2.zip)　·　[使用说明](使用说明.md)　·　[实测与限制](核验记录.md)　·　[车型清单](载具任务清单.csv)　·　[版本历史](https://github.com/kazby/PartnerDrive/commits/main/)
+
+## 自适应兼容
+
+从 **1.3.0-yield.7** 开始，更新 Kero 后照常启动游戏。PartnerDrive 加载时检查 Kero 扩展接口、ViceHook 能力、游戏构建和必需的游戏调用。接口仍然兼容时，无需为每一个 Kero 版本重新编译。原有驾驶、让行、按键和设置不变。
 
 ## 智驾自动让行
+
+**yield.5 等你超车后再回并**　同向前车按让行开始时的实速靠边。直路上，前车横向让开约 1.7 米后会沿旁边继续走，通常等你领先超过 8 米才恢复普通巡航。一次让行从开始算起最多约 10 秒。转弯、明显减速、偏离道路或手动接管会提前结束。已停住的车等它自然起步，游戏仍可因路况刹车。
 
 **yield.2 性能修复**　让行循环已移除耗时的剧情查询。保留原有探测范围和扫描频率，密集车流分帧处理。首次接入或中断后重新接入时仍须核对剧情状态，可能短暂停顿。
 
@@ -16,7 +22,7 @@
 
 ## 安装
 
-1. 核对运行环境。测试使用 Windows、LarpCity 1.3.1、GTA VI 1.0.2.1（build 1794606036）。支持 **Kerosene 0.14.2-alpha + ViceHook 0.28.1**、**Kerosene 0.14.1-alpha + ViceHook 0.27.0** 和 **Kerosene 0.14.0-alpha + ViceHook 0.20.0** 三种组合。其他版本组合会拒绝加载。
+1. 核对运行环境。GTA VI 1.0.2.1（build 1794606036），Kerosene 扩展接口 1.3 或更新的 1.x，ViceHook 0.20.0 起的 0.x 或 1.x。所有必需接口均须可用。测试环境为 Windows、LarpCity 1.3.1。游戏本体升级仍需核对。
 2. 退出游戏，解压后只复制 `PartnerDrive.asi` 到 LARP 的 `mods` 目录，与 `Kerosene.asi`、`ViceHook.dll` 同级。升级前先结束驾驶。插件不修改 Kero 自带的快捷键设置。
 3. 在 Kero 里腾出内置 Auto Drive 的 **L** 和 **RB + 下**，或者在 **F4 → 扩展 → 搭档驾驶 → 自定义按键** 中给本插件另选按键。不要同时启动两个自动驾驶。
 
@@ -60,19 +66,19 @@ build.cmd test
 python -B tests\verify_catalog.py
 ```
 
-构建默认写入 `build`。模拟测试不运行游戏。安装包中的插件 SHA-256 为 `2bdc234c9bbe14ac11d9d5fc4bab02d649b6a97c8643718ba2a3f41d3cb4fe42`。
+构建默认写入 `build`。模拟测试不运行游戏。请用 [SHA256SUMS.txt](SHA256SUMS.txt) 核对安装包和解压出的插件。此版 `PartnerDrive.asi` 的 SHA-256 为 `f8473ac857693bfa11e9a8f37dda87d117a88665aeb10bb0ae5239084af182c7`。
 
 [驾驶控制](src/controller.hpp) · [让行策略](src/yield_policy.hpp) · [车流控制](src/auto_yield.hpp) · [任务导航](src/navigation.hpp) · [任务分派](src/task_read.hpp) · [参数](src/profile.hpp) · [依赖与署名](SOURCES.md)
 
 ## 历史快照
 
-[1.2.2](https://github.com/kazby/PartnerDrive/tree/2a14747771b48a83504dfc2227358b69381b4e42) · [1.2.1](https://github.com/kazby/PartnerDrive/tree/a05d4c0d29ea30a9f3f03d2f3f66aea86196c6fd) · [1.2.0](https://github.com/kazby/PartnerDrive/tree/5f290daf649db70afb57697d53d11c7ac4cb48a2) · [1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
+[1.3.0-yield.2](https://github.com/kazby/PartnerDrive/tree/2118e2b4c735bd1b466c3fccf48530d417859f58) · [1.2.2](https://github.com/kazby/PartnerDrive/tree/2a14747771b48a83504dfc2227358b69381b4e42) · [1.2.1](https://github.com/kazby/PartnerDrive/tree/a05d4c0d29ea30a9f3f03d2f3f66aea86196c6fd) · [1.2.0](https://github.com/kazby/PartnerDrive/tree/5f290daf649db70afb57697d53d11c7ac4cb48a2) · [1.1.0](https://github.com/kazby/PartnerDrive/tree/e46d2958fa4791ce7cfc6af0f7854a255d4d95cc) · [1.0.1](https://github.com/kazby/PartnerDrive/tree/184cbb4bb0b7a8b7aabe6f8171757141412a4b60) · [1.0.0](https://github.com/kazby/PartnerDrive/tree/e431cfb86f607c332cec47c1d8915216ca5e0220) · [0.12.0](https://github.com/kazby/PartnerDrive/tree/3f70d888b9f451fd765941c383d98a126cb7413b) · [0.3.0](https://github.com/kazby/PartnerDrive/tree/ab9f30cedfa41bf2264178e2fabfc9dbe9ea96c8) · [0.1.0](https://github.com/kazby/PartnerDrive/tree/d59995f9586dfbddfb428f25d508aba4491f82d6)
 
 旧版可在对应提交中查找插件或源码。回退前请核对该版本支持的 Kerosene 和 ViceHook 组合。
 
 ## English
 
-PartnerDrive 1.3.0-yield.2 uses the original story-mode partner driving tasks. After either road mode is confirmed, nearby drivers can move aside automatically. The traffic loop distributes work across frames and skips the expensive story lookup. Starting or recovering a drive can still cause a short pause. No siren, flashing lights or extra installation is required. The optional crossing stop is off by default. A released driver may take a different route.
+PartnerDrive 1.3.0-yield.7 checks the host API and available features at load time. It uses the original story-mode partner driving tasks on build 1794606036. After either road mode is confirmed, nearby drivers can move aside automatically. Same-direction drivers get a moving target at their own measured speed and normally stay aside until the player is more than eight metres ahead. Turns, slowdowns, takeover or a ten-second limit can end the request earlier. The game may still brake. The traffic loop distributes work across frames and skips the expensive story lookup. Starting or recovering a drive can still cause a short pause. No siren, flashing lights or extra installation is required. The optional crossing stop is off by default. A released driver may take a different route.
 
 Install only `PartnerDrive.asi` in the LARP `mods` directory. Free the built-in Auto Drive bindings first. Press **L** or **RB + D-pad Down**. A manual pin overrides mission GPS. Brake or steer to take over. Take over before reloading the plugin.
 
